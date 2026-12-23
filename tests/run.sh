@@ -1343,6 +1343,22 @@ assert_contains "body includes running footer" "RUNNING FOOTER" "$TMP_ROOT/long-
 elements=$TMP_ROOT/elements
 mkdir -p "$elements"
 
+# Awk helpers for the WCAG contrast of a dark hexadecimal color.
+contrast_functions='
+  function channel(pair, value) {
+    value = (16 * (index("0123456789abcdef", substr(pair, 1, 1)) - 1) + \
+      index("0123456789abcdef", substr(pair, 2, 1)) - 1) / 255
+    return value <= 0.03928 ? value / 12.92 : exp(2.4 * log((value + 0.055) / 1.055))
+  }
+  function luminance(hex) {
+    return 0.2126 * channel(substr(hex, 1, 2)) + \
+      0.7152 * channel(substr(hex, 3, 2)) + 0.0722 * channel(substr(hex, 5, 2))
+  }
+  function contrast(background, hex) {
+    return (background + 0.05) / (luminance(hex) + 0.05)
+  }
+'
+
 {
   printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' \
     '  header: false' '  footer: false' '---' '' 'Before' '' '---' '' 'After'
@@ -1368,22 +1384,13 @@ assert_contains "code blocks use the light background" \
 pdftotext "$OUTPUT/code.pdf" "$elements/code.txt"
 assert_contains "code block shows its language" "python" "$elements/code.txt"
 pdftohtml -xml -hidden -i "$OUTPUT/code.pdf" "$elements/code" >/dev/null 2>&1
-if awk '
-  function channel(pair, value) {
-    value = (16 * (index(digits, substr(pair, 1, 1)) - 1) + \
-      index(digits, substr(pair, 2, 1)) - 1) / 255
-    return value <= 0.03928 ? value / 12.92 : exp(2.4 * log((value + 0.055) / 1.055))
-  }
-  function luminance(hex) {
-    return 0.2126 * channel(substr(hex, 1, 2)) + \
-      0.7152 * channel(substr(hex, 3, 2)) + 0.0722 * channel(substr(hex, 5, 2))
-  }
-  BEGIN { digits = "0123456789abcdef"; background = luminance("f6f8fa") }
+if awk "$contrast_functions"'
+  BEGIN { background = luminance("f6f8fa") }
   /<fontspec / {
     match($0, /color="#[0-9a-fA-F]+"/)
     color = tolower(substr($0, RSTART + 8, 6))
     if (!(color in seen)) { seen[color] = 1; colors++ }
-    if ((background + 0.05) / (luminance(color) + 0.05) < 4.5) {
+    if (contrast(background, color) < 4.5) {
       print "low contrast: #" color > "/dev/stderr"; bad = 1
     }
   }
@@ -1546,6 +1553,313 @@ for profile in general technical report academic; do
     pass "$profile header rule clears the header text"
   else
     fail "$profile header rule clears the header text"
+  fi
+done
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' \
+    '  header: false' '  footer: false' '  section-numbering: false' '---' ''
+  for level in 1 2 3 4 5 6; do
+    printf 'Before%s words.\n\n' "$level"
+    printf '######' | cut -c "1-$level" | tr -d '\n'
+    printf ' Rank\n\nAfter%s words.\n\n' "$level"
+  done
+} > "$elements/hierarchy.md"
+for profile in general technical report academic; do
+  run_status "$profile heading hierarchy conversion succeeds" 0 \
+    "$CLI" --profile "$profile" "$elements/hierarchy.md" "$OUTPUT/hierarchy.pdf"
+  pdftotext -bbox "$OUTPUT/hierarchy.pdf" "$elements/hierarchy.html"
+  if awk -F'"' '
+    />Rank<\/word>/ { level++; height[level] = $8 - $4; ratio[level] = ($6 - $2) / height[level] }
+    END {
+      if (level != 6) exit 1
+      for (i = 2; i <= 4; i++) if (height[i] >= height[i - 1]) bad = 1
+      if (height[5] > height[4] + 0.01 || height[6] > height[5] + 0.01) bad = 1
+      for (i = 2; i <= 6; i++) {
+        change = ratio[i] / ratio[1]
+        if (change < 0.98 || change > 1.02) bad = 1
+      }
+      exit bad
+    }
+  ' "$elements/hierarchy.html"; then
+    pass "$profile heading sizes descend without uppercase or tracking"
+  else
+    fail "$profile heading sizes descend without uppercase or tracking"
+  fi
+  if awk -F'"' '
+    />Before[1-6]<\/word>/ { before = $8 }
+    />Rank<\/word>/ { above = $4 - before; bottom = $8; levels++ }
+    />After[1-6]<\/word>/ { if (above < 1.4 * ($4 - bottom)) bad = 1 }
+    END { exit bad || levels != 6 }
+  ' "$elements/hierarchy.html"; then
+    pass "$profile headings sit closer to the text they introduce"
+  else
+    fail "$profile headings sit closer to the text they introduce"
+  fi
+  pdftohtml -xml -hidden -i "$OUTPUT/hierarchy.pdf" "$elements/hierarchy" >/dev/null 2>&1
+  if awk '
+    /<fontspec / {
+      match($0, /id="[0-9]+"/); id = substr($0, RSTART + 4, RLENGTH - 5)
+      match($0, /color="[^"]+"/); color[id] = substr($0, RSTART + 7, RLENGTH - 8)
+    }
+    /<text .*Rank/ {
+      match($0, /font="[0-9]+"/); shown[++level] = color[substr($0, RSTART + 6, RLENGTH - 7)]
+    }
+    END { exit !(level == 6 && shown[4] != "" && shown[5] == shown[4] && shown[6] == shown[4]) }
+  ' "$elements/hierarchy.xml"; then
+    pass "$profile deepest headings share the level-four color"
+  else
+    fail "$profile deepest headings share the level-four color"
+  fi
+done
+
+# A capital-only title makes the visible ink symmetric around its center.
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' \
+    '  header: false' '  footer: false' '  section-numbering: false' '---' '' '# HHHH'
+} > "$elements/band.md"
+run_status "report title band conversion succeeds" 0 \
+  "$CLI" --profile report "$elements/band.md" "$OUTPUT/band.pdf"
+pdftoppm -r 144 -gray "$OUTPUT/band.pdf" "$elements/band"
+if od -An -v -tu1 "$elements"/band-*.pgm | awk '
+  { for (field = 1; field <= NF; field++) byte[++count] = $field }
+  END {
+    # Header: "P5\nWIDTH HEIGHT\n255\n".
+    for (i = 4; byte[i] != 32; i++) width = width * 10 + byte[i] - 48
+    for (i++; byte[i] != 10; i++) height = height * 10 + byte[i] - 48
+    start = i + 5
+    for (row = 0; row < height; row++) {
+      band = ink = 0
+      for (column = 180; column < width - 142; column++) {
+        value = byte[start + row * width + column]
+        if (value < 255) band = 1
+        if (value < 128) ink = 1
+      }
+      if (band) { if (!band_top) band_top = row; band_bottom = row }
+      if (ink) { if (!ink_top) ink_top = row; ink_bottom = row }
+    }
+    offset = (ink_top - band_top) - (band_bottom - ink_bottom)
+    exit !(ink_top > band_top && offset <= 3 && offset >= -3)
+  }
+'; then
+  pass "report title is vertically centered in its band"
+else
+  fail "report title is vertically centered in its band"
+fi
+
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' \
+    '  header: false' '  footer: false' '---' ''
+  rhythm_word=0
+  while [ "$rhythm_word" -lt 60 ]; do
+    printf 'rhythm '
+    rhythm_word=$((rhythm_word + 1))
+  done
+  printf '\n\nSecond paragraph.\n'
+} > "$elements/rhythm.md"
+for profile in general technical report academic; do
+  run_status "$profile paragraph rhythm conversion succeeds" 0 \
+    "$CLI" --profile "$profile" "$elements/rhythm.md" "$OUTPUT/rhythm.pdf"
+  pdftotext -bbox "$OUTPUT/rhythm.pdf" "$elements/rhythm.html"
+  if awk -F'"' '
+    /<word / && $4 > top + 1 {
+      if (top && !line) line = $4 - top
+      step = $4 - top; top = $4
+    }
+    />Second<\/word>/ { paragraph = step }
+    END { exit !(line > 0 && paragraph > line + 3) }
+  ' "$elements/rhythm.html"; then
+    pass "$profile paragraphs are separated by more than their line spacing"
+  else
+    fail "$profile paragraphs are separated by more than their line spacing"
+  fi
+done
+
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' \
+    '  header: false' '  footer: false' '---' '' '## Heading' '' \
+    '> Quoted words.' '' '## Heading' '' 'Plain words.'
+} > "$elements/quote.md"
+run_status "block quote conversion succeeds" 0 \
+  "$CLI" "$elements/quote.md" "$OUTPUT/quote.pdf"
+pdftotext "$OUTPUT/quote.pdf" - | tr -s '\n\f' '  ' > "$elements/quote.txt"
+if [ "$(cat "$elements/quote.txt")" = "Heading Quoted words. Heading Plain words. " ]; then
+  pass "block quotes add no decorative mark"
+else
+  fail "block quotes add no decorative mark"
+fi
+pdftocairo -svg "$OUTPUT/quote.pdf" "$elements/quote.svg"
+assert_contains "block quotes keep the gold bar" 'fill="rgb(76.0' "$elements/quote.svg"
+assert_contains "block quotes keep the pale fill" 'fill="rgb(97.2' "$elements/quote.svg"
+pdftotext -bbox "$OUTPUT/quote.pdf" "$elements/quote.html"
+if awk -F'"' '
+  />Heading<\/word>/ { bottom = $8 }
+  />Quoted<\/word>/ { quoted = $4 - bottom }
+  />Plain<\/word>/ { plain = $4 - bottom }
+  END { exit !(quoted > plain && quoted <= plain + 9) }
+' "$elements/quote.html"; then
+  pass "a quote follows its heading as closely as text plus its inset"
+else
+  fail "a quote follows its heading as closely as text plus its inset"
+fi
+
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' \
+    '  header: false' '  footer: false' '---' '' 'Sample prose.' '' \
+    '| Weight | Other |' '|:--|:--|' '| Weight | Sample |'
+} > "$elements/table.md"
+for profile in general:11 technical:10 report:11 academic:10.75; do
+  text_size=${profile#*:}
+  profile=${profile%:*}
+  run_status "$profile table typography conversion succeeds" 0 \
+    "$CLI" --profile "$profile" "$elements/table.md" "$OUTPUT/table-$profile.pdf"
+  pdftotext -bbox "$OUTPUT/table-$profile.pdf" "$elements/table.html"
+  if awk -F'"' -v text_size="$text_size" '
+    />Sample<\/word>/ { height[++count] = $8 - $4 }
+    END {
+      if (count != 2) exit 1
+      size = text_size * height[2] / height[1]
+      exit !(size > 8.9 && size < 9.1)
+    }
+  ' "$elements/table.html"; then
+    pass "$profile table text is 9pt"
+  else
+    fail "$profile table text is 9pt"
+  fi
+done
+# Typst embeds the General body font, so its bold face is always available.
+pdftotext -bbox "$OUTPUT/table-general.pdf" "$elements/table.html"
+if awk -F'"' '
+  />Weight<\/word>/ { width[++count] = $6 - $2 }
+  END { exit !(count == 2 && width[1] > width[2] * 1.02) }
+' "$elements/table.html"; then
+  pass "table header row is bold"
+else
+  fail "table header row is bold"
+fi
+
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' '---' ''
+  term=10
+  while [ "$term" -lt 70 ]; do
+    printf 'TERM%s\n: DEFINITION%s' "$term" "$term"
+    term_words=$((term % 7 * 9))
+    while [ "$term_words" -gt 0 ]; do
+      printf ' filler'
+      term_words=$((term_words - 1))
+    done
+    printf '\n\n'
+    term=$((term + 1))
+  done
+} > "$elements/terms.md"
+for profile in general technical report academic; do
+  run_status "$profile definition flow conversion succeeds" 0 \
+    "$CLI" --profile "$profile" "$elements/terms.md" "$OUTPUT/terms.pdf"
+  pdftotext -bbox "$OUTPUT/terms.pdf" "$elements/terms.html"
+  if awk -F'"' '
+    /<page / { page++; bottom = 0 }
+    />TERM[0-9]+<\/word>/ {
+      if (bottom) entry = $4 - bottom
+      terms++; term_page = page; left = $2; top = $4; term_bottom = $8
+    }
+    />DEFINITION[0-9]+<\/word>/ {
+      definitions++
+      if (page != term_page || $2 < left + 8 || $4 < term_bottom - 4) bad = 1
+      if (bottom && entry < 1.5 * ($4 - term_bottom)) bad = 1
+    }
+    /<word / { bottom = $8 }
+    END { exit bad || terms != 60 || definitions != 60 || page < 3 }
+  ' "$elements/terms.html"; then
+    pass "$profile terms sit above their indented definitions on one page"
+  else
+    fail "$profile terms sit above their indented definitions on one page"
+  fi
+done
+
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' \
+    '  header: false' '  footer: false' '---' '' \
+    '- One' '  - Two' '    - Three' '' 'Between.' '' \
+    '- [x] Done' '- [ ] Pending' '  - Inner' '  - [x] Subtask' '- Regular' '' \
+    'Between.' ''
+  printf '%s' '- [ ] Wrapped'
+  task_word=0
+  while [ "$task_word" -lt 60 ]; do
+    printf ' wrap'
+    task_word=$((task_word + 1))
+  done
+  printf '\n\n  Continued\n'
+} > "$elements/lists.md"
+run_status "list marker conversion succeeds" 0 \
+  "$CLI" "$elements/lists.md" "$OUTPUT/lists.pdf"
+pdftotext -layout "$OUTPUT/lists.pdf" - | tr -d '\f' |
+  sed 's/^ *//; s/  */ /g; /^$/d' > "$elements/lists.txt"
+for list_line in '• One' '– Two' '· Three'; do
+  if grep -Fx "$list_line" "$elements/lists.txt" >/dev/null; then
+    pass "list level uses its marker: $list_line"
+  else
+    fail "list level uses its marker: $list_line"
+  fi
+done
+for list_line in '☒ Done' '☐ Pending' '– Inner' '☒ Subtask' '• Regular'; do
+  if grep -Fx "$list_line" "$elements/lists.txt" >/dev/null; then
+    pass "task list shows only the expected marker: $list_line"
+  else
+    fail "task list shows only the expected marker: $list_line"
+  fi
+done
+pdftotext -bbox "$OUTPUT/lists.pdf" "$elements/lists.html"
+if awk -F'"' '
+  function near(value) { return value - left < 0.5 && left - value < 0.5 }
+  />Wrapped<\/word>/ { left = $2; top = $4 }
+  />wrap<\/word>/ && $4 > top + 1 { top = $4; lines++; if (!near($2)) bad = 1 }
+  />Continued<\/word>/ { continued = near($2) }
+  END { exit bad || !lines || !continued }
+' "$elements/lists.html"; then
+  pass "wrapped task text keeps its hanging indent"
+else
+  fail "wrapped task text keeps its hanging indent"
+fi
+
+if awk -F'"' '
+  />One<\/word>/ { one = $4 }
+  />Two<\/word>/ { bullets = $4 - one }
+  />Done<\/word>/ { done = $4 }
+  />Pending<\/word>/ { tasks = $4 - done }
+  END { exit !(bullets > 0 && tasks < bullets + 0.5 && tasks > bullets - 0.5) }
+' "$elements/lists.html"; then
+  pass "task items keep the line spacing of bullets"
+else
+  fail "task items keep the line spacing of bullets"
+fi
+
+{
+  printf '%s\n' '---' 'title: Contrast' 'subtitle: Subtitle' \
+    'date: 2026-01-01' '---' '' '#### Fourth level' '' \
+    'Body with ~~struck text~~ and a note.[^1]' '' \
+    '| A | B |' '|:--|:--|' '| a | ~~b~~ |' '' ': Caption' '' '[^1]: Footnote.'
+} > "$elements/contrast.md"
+for profile in general technical report academic; do
+  run_status "$profile secondary text conversion succeeds" 0 \
+    "$CLI" --profile "$profile" "$elements/contrast.md" "$OUTPUT/contrast.pdf"
+  pdftohtml -xml -hidden -i "$OUTPUT/contrast.pdf" "$elements/contrast" >/dev/null 2>&1
+  # The table header is the darkest fill behind secondary text; the page number
+  # is white over the accent color.
+  if awk "$contrast_functions"'
+    BEGIN { background = luminance("f0f4f8") }
+    /<fontspec / {
+      match($0, /color="#[0-9a-fA-F]+"/)
+      color = tolower(substr($0, RSTART + 8, 6))
+      if (color == "ffffff") next
+      if (!(color in seen)) { seen[color] = 1; colors++ }
+      if (contrast(background, color) < 4.5) {
+        print "low contrast: #" color > "/dev/stderr"; bad = 1
+      }
+    }
+    END { exit bad || colors < 3 }
+  ' "$elements/contrast.xml"; then
+    pass "$profile secondary text keeps 4.5:1 contrast"
+  else
+    fail "$profile secondary text keeps 4.5:1 contrast"
   fi
 done
 # --- End element rendering ---

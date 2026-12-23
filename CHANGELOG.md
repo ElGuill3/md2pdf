@@ -18,6 +18,15 @@ All notable changes to this project are documented here.
 - Code blocks use a light background, a thin border, and syntax colors that keep
   at least 4.5:1 contrast.
 - Tables and alerts that fit on one page are no longer split across pages.
+- Heading sizes descend evenly in every profile, without uppercase or tracking,
+  and headings sit closer to the text they introduce.
+- Technical and academic paragraphs have more space between them.
+- Block quotes drop the decorative mark and keep the bar and pale fill.
+- Table text is 9pt in every profile, with a bold header row.
+- Definition terms stand above their indented definitions.
+- Task list items show only their checkbox, and nested bullets use `•`, `–`,
+  and `·`.
+- Secondary gray text is darker and keeps at least 4.5:1 contrast.
 - Cover titles wrap between words without justification, over a fainter spiral.
 - CI runs once per pull request, on pushes to `main` and release tags, and on
   manual dispatch; a new push cancels the stale pull request run, while every

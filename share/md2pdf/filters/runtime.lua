@@ -1035,6 +1035,53 @@ local function div_alert(div)
   return alert_blocks(kind, div.content)
 end
 
+-- Pandoc turns `[x]` and `[ ]` into a leading ballot box; return its state.
+local function task_state(item)
+  local first = item[1]
+  if not first or (first.t ~= "Plain" and first.t ~= "Para") then return nil end
+  local box, space = first.content[1], first.content[2]
+  if not box or box.t ~= "Str" or not space or space.t ~= "Space" then
+    return nil
+  end
+  if box.text == "☒" then return "true" end
+  if box.text == "☐" then return "false" end
+  return nil
+end
+
+local task_list_count = 0
+
+local function task_list(list)
+  local states = {}
+  local has_task, tight = false, true
+  for index, item in ipairs(list.content) do
+    local state = task_state(item)
+    states[index] = state or "none"
+    if state then
+      has_task = true
+      item[1].content:remove(1)
+      item[1].content:remove(1)
+    end
+    if item[1] and item[1].t == "Para" then tight = false end
+  end
+  if not has_task then return nil end
+
+  task_list_count = task_list_count + 1
+  local result = {
+    pandoc.RawBlock("typst", string.format("#md2pdf-task-list(%d, (%s,), %s)[",
+      task_list_count, table.concat(states, ", "), tostring(tight))),
+  }
+  for index, item in ipairs(list.content) do
+    if index > 1 then
+      result[#result + 1] = pandoc.RawBlock("typst", "][")
+    end
+    for _, block in ipairs(item) do
+      result[#result + 1] = block
+    end
+  end
+  result[#result + 1] = pandoc.RawBlock("typst", "]")
+  return result
+end
+
 local MAX_PORTRAIT_TABLE_COLUMNS = 5
 local MIN_PATH_DENSE_TABLE_COLUMNS = 3
 local MIN_PATH_CODE_SPANS = 4
@@ -1136,6 +1183,7 @@ function Pandoc(document)
     BlockQuote = blockquote_alert,
     Div = div_alert,
   })
+  document = document:walk({ BulletList = task_list })
   document = document:walk({ Table = prepare_table(config) })
   return document
 end
