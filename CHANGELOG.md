@@ -15,11 +15,23 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- Code blocks use a light background, a thin border, and syntax colors that keep
+  at least 4.5:1 contrast.
+- Tables and alerts that fit on one page are no longer split across pages.
+- Cover titles wrap between words without justification, over a fainter spiral.
 - CI runs once per pull request, on pushes to `main` and release tags, and on
   manual dispatch; a new push cancels the stale pull request run, while every
   `main`, tag, and manual run completes.
 - CI jobs have time limits, actions are pinned to full commit SHAs, and
   `tests/lint.sh` rejects unpinned actions.
+
+### Fixed
+
+- Horizontal rules use the designed ornament with Pandoc 3.10, which emits
+  `#divider()` instead of `#horizontalrule`.
+- Headings are never stranded at the bottom of a page.
+- The running header rule no longer touches its text, and the contents page
+  title is not repeated in running headers.
 
 ## [0.3.0] - 2026-08-10
 

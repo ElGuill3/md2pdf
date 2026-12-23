@@ -1,3 +1,4 @@
+// Pandoc emits `#divider()` since 3.10 and `#horizontalrule` before that.
 #let horizontalrule = {
   let accent-gold = rgb("#c2a24a")
   let gray-light = rgb("#cccccc")
@@ -11,6 +12,38 @@
   )
   v(0.5em)
 }
+
+// A light syntax theme whose tokens all keep 4.5:1 contrast on `code-block`.
+#let syntax-theme = {
+  let rules = (
+    ("comment, punctuation.definition.comment", "#59636e"),
+    ("string, punctuation.definition.string", "#0a3069"),
+    ("constant, constant.character.escape, support.constant", "#0550ae"),
+    ("keyword, storage", "#b31d28"),
+    ("entity.name, support.function, variable.function, meta.annotation", "#6639ba"),
+    ("entity.name.tag, markup.inserted", "#116329"),
+    ("entity.other.attribute-name, support.type", "#0550ae"),
+    ("markup.deleted, invalid", "#b31d28"),
+    ("markup.heading", "#0550ae"),
+  )
+  let entry((scope, color)) = (
+    "<dict><key>scope</key><string>" + scope + "</string><key>settings</key><dict>"
+      + "<key>foreground</key><string>" + color + "</string></dict></dict>"
+  )
+  bytes(
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>"
+      + "<key>name</key><string>md2pdf</string><key>settings</key><array>"
+      + "<dict><key>settings</key><dict><key>foreground</key><string>#1f2328</string></dict></dict>"
+      + rules.map(entry).join()
+      + "</array></dict></plist>",
+  )
+}
+
+// Content that fits on one page moves whole; taller content still breaks.
+#let keep-together(body) = layout(size => {
+  let height = measure(block(width: size.width, body)).height
+  block(width: 100%, breakable: height > size.height, body)
+})
 
 #let alert-label(lang, kind) = {
   let normalized = lower(lang)
@@ -44,7 +77,7 @@
     caution: rgb("#b53b3b"),
   )
   let accent = colors.at(kind)
-  block(
+  keep-together(block(
     width: 100%,
     breakable: true,
     fill: accent.lighten(91%),
@@ -56,7 +89,7 @@
       v(0.25em)
       body
     },
-  )
+  ))
 }
 
 #let heading-content(it, numbered: false, uppercase: false) = context {
@@ -164,6 +197,9 @@
     v(0.1em)
   }
 
+  // Outermost heading rule: no level may be stranded at the bottom of a page.
+  show heading: it => block(width: 100%, sticky: true, it)
+
   show raw.where(block: false): it => {
     text(
       font: theme.fonts.mono,
@@ -173,37 +209,27 @@
     )
   }
 
+  set raw(theme: syntax-theme)
   show raw.where(block: true): it => {
-    let language = if it.lang != none {
-      box(
-        fill: rgb("#313244"),
-        inset: (x: 8pt, y: 3pt),
-        radius: (top-left: 4pt, top-right: 4pt),
-        text(font: theme.fonts.mono, size: 8pt, fill: rgb("#89b4fa"), it.lang),
-      )
-    } else {
-      none
-    }
-
     v(0.4em)
-    stack(
-      dir: ttb,
-      if language != none { language } else { v(0pt) },
-      block(
-        width: 100%,
-        fill: theme.colors.code-block,
-        inset: if theme.name == "technical" { 10pt } else { 14pt },
-        radius: if it.lang != none {
-          (top-left: 0pt, top-right: 4pt, bottom-left: 6pt, bottom-right: 6pt)
-        } else {
-          6pt
-        },
-        {
-          set text(font: theme.fonts.mono, size: theme.code-size, fill: theme.colors.code-text)
-          set par(leading: if theme.name == "technical" { 0.45em } else { 0.55em })
-          it
-        },
-      ),
+    block(
+      width: 100%,
+      fill: theme.colors.code-block,
+      stroke: 0.5pt + theme.colors.code-border,
+      inset: if theme.name == "technical" { 9pt } else { 12pt },
+      radius: 4pt,
+      {
+        set text(font: theme.fonts.mono, size: theme.code-size, fill: theme.colors.code-text)
+        set par(leading: if theme.name == "technical" { 0.5em } else { 0.6em }, justify: false)
+        if it.lang != none {
+          block(
+            sticky: true,
+            below: 0.8em,
+            text(size: 0.85em, fill: theme.colors.code-label, it.lang),
+          )
+        }
+        it
+      },
     )
     v(0.4em)
   }
@@ -226,12 +252,15 @@
   show table: set text(size: theme.table-size, hyphenate: true)
   show table: set par(justify: false, leading: 0.45em, linebreaks: "optimized")
   show figure.where(kind: table): set block(breakable: true)
+  show figure.where(kind: table): keep-together
   show figure.where(kind: table): set figure.caption(position: top)
   show figure.where(kind: image): set figure.caption(position: bottom)
   show figure.caption: it => {
     set text(size: 9pt, style: "italic", fill: gray-mid)
     it
   }
+
+  show divider: horizontalrule
 
   show link: it => {
     set text(fill: accent-light)

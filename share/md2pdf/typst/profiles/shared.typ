@@ -47,8 +47,10 @@
     gray-mid: rgb("#777f89"),
     gray-light: rgb("#c8ced6"),
     code-fill: rgb("#e8f0fb"),
-    code-block: rgb("#1e1e2e"),
-    code-text: rgb("#cdd6f4"),
+    code-block: rgb("#f6f8fa"),
+    code-border: rgb("#d8dee4"),
+    code-label: rgb("#59636e"),
+    code-text: rgb("#1f2328"),
   ),
   fonts: (
     body: body-fonts,

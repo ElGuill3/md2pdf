@@ -1339,6 +1339,217 @@ assert_not_contains "cover omits running footer" "RUNNING FOOTER" "$TMP_ROOT/lon
 assert_contains "body includes running header" "RUNNING HEADER" "$TMP_ROOT/long-page-2.txt"
 assert_contains "body includes running footer" "RUNNING FOOTER" "$TMP_ROOT/long-page-2.txt"
 
+# --- Element rendering ---
+elements=$TMP_ROOT/elements
+mkdir -p "$elements"
+
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' \
+    '  header: false' '  footer: false' '---' '' 'Before' '' '---' '' 'After'
+} > "$elements/rule.md"
+run_status "horizontal rule conversion succeeds" 0 \
+  "$CLI" "$elements/rule.md" "$OUTPUT/rule.pdf"
+pdftocairo -svg "$OUTPUT/rule.pdf" "$elements/rule.svg"
+assert_contains "horizontal rule renders the gold ornament" \
+  'fill="rgb(76.0' "$elements/rule.svg"
+
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' \
+    '  header: false' '  footer: false' '---' '' '```python' \
+    '# comment' 'def compute(amount: float, rate: float = 0.21) -> float:' \
+    '    if amount < 0:' '        raise ValueError("invalid")' \
+    '    return round(amount * (1 + rate), 2)' '```' '' '```' 'plain block' '```'
+} > "$elements/code.md"
+run_status "highlighted code conversion succeeds" 0 \
+  "$CLI" "$elements/code.md" "$OUTPUT/code.pdf"
+pdftocairo -svg "$OUTPUT/code.pdf" "$elements/code.svg"
+assert_contains "code blocks use the light background" \
+  'fill="rgb(96.47' "$elements/code.svg"
+pdftotext "$OUTPUT/code.pdf" "$elements/code.txt"
+assert_contains "code block shows its language" "python" "$elements/code.txt"
+pdftohtml -xml -hidden -i "$OUTPUT/code.pdf" "$elements/code" >/dev/null 2>&1
+if awk '
+  function channel(pair, value) {
+    value = (16 * (index(digits, substr(pair, 1, 1)) - 1) + \
+      index(digits, substr(pair, 2, 1)) - 1) / 255
+    return value <= 0.03928 ? value / 12.92 : exp(2.4 * log((value + 0.055) / 1.055))
+  }
+  function luminance(hex) {
+    return 0.2126 * channel(substr(hex, 1, 2)) + \
+      0.7152 * channel(substr(hex, 3, 2)) + 0.0722 * channel(substr(hex, 5, 2))
+  }
+  BEGIN { digits = "0123456789abcdef"; background = luminance("f6f8fa") }
+  /<fontspec / {
+    match($0, /color="#[0-9a-fA-F]+"/)
+    color = tolower(substr($0, RSTART + 8, 6))
+    if (!(color in seen)) { seen[color] = 1; colors++ }
+    if ((background + 0.05) / (luminance(color) + 0.05) < 4.5) {
+      print "low contrast: #" color > "/dev/stderr"; bad = 1
+    }
+  }
+  END { exit bad || colors < 5 }
+' "$elements/code.xml"; then
+  pass "every code token keeps 4.5:1 contrast on the code background"
+else
+  fail "every code token keeps 4.5:1 contrast on the code background"
+fi
+
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' '---' ''
+  alert=10
+  while [ "$alert" -lt 70 ]; do
+    printf '> [!WARNING]\n> ALERTBODY%s' "$alert"
+    alert_words=$((alert % 7 * 9))
+    while [ "$alert_words" -gt 0 ]; do
+      printf ' filler'
+      alert_words=$((alert_words - 1))
+    done
+    printf '\n\n'
+    alert=$((alert + 1))
+  done
+} > "$elements/alert-flow.md"
+for profile in general technical; do
+  run_status "$profile alert flow conversion succeeds" 0 \
+    "$CLI" --profile "$profile" "$elements/alert-flow.md" "$OUTPUT/alert-$profile.pdf"
+  pdftotext "$OUTPUT/alert-$profile.pdf" "$elements/alert-$profile.txt"
+  if awk '
+    BEGIN { RS = "\f" }
+    { labels = gsub(/Warning/, ""); bodies = gsub(/ALERTBODY/, "")
+      total += bodies; if (labels != bodies) bad = 1 }
+    END { exit bad || total != 60 || NR < 3 }
+  ' "$elements/alert-$profile.txt"; then
+    pass "$profile alert labels stay on the page of their body"
+  else
+    fail "$profile alert labels stay on the page of their body"
+  fi
+done
+
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' '---' ''
+  table=10
+  while [ "$table" -lt 40 ]; do
+    printf '| Head%s | Value |\n|:--|:--|\n| FIRST%s | a |\n| mid | b |\n| LAST%s | c |\n\n' \
+      "$table" "$table" "$table"
+    [ $((table % 3)) -ne 0 ] || printf 'Spacer paragraph.\n\n'
+    table=$((table + 1))
+  done
+} > "$elements/table-flow.md"
+run_status "short table flow conversion succeeds" 0 \
+  "$CLI" "$elements/table-flow.md" "$OUTPUT/table-flow.pdf"
+pdftotext "$OUTPUT/table-flow.pdf" "$elements/table-flow.txt"
+if awk '
+  BEGIN { RS = "\f" }
+  { for (id = 10; id < 40; id++) {
+      first = index($0, "FIRST" id) > 0; last = index($0, "LAST" id) > 0
+      if (first != last) bad = 1
+      total += first } }
+  END { exit bad || total != 30 || NR < 3 }
+' "$elements/table-flow.txt"; then
+  pass "tables that fit on a page are not split"
+else
+  fail "tables that fit on a page are not split"
+fi
+
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' \
+    '  header: false' '  footer: false' '---' ''
+  section=10
+  while [ "$section" -lt 50 ]; do
+    case $((section % 4)) in
+      0) marks='#' ;;
+      1) marks='##' ;;
+      2) marks='###' ;;
+      3) marks='####' ;;
+    esac
+    printf '%s HEAD%s\n\n' "$marks" "$section"
+    printf '| FIRST%s | Value |\n|:--|:--|\n| mid | b |\n| end | c |\n\n' "$section"
+    section=$((section + 1))
+  done
+} > "$elements/heading-flow.md"
+for profile in general technical report academic; do
+  run_status "$profile heading flow conversion succeeds" 0 \
+    "$CLI" --profile "$profile" "$elements/heading-flow.md" "$OUTPUT/heading-flow.pdf"
+  pdftotext "$OUTPUT/heading-flow.pdf" "$elements/heading-flow.txt"
+  if awk '
+    BEGIN { RS = "\f" }
+    { page = toupper($0)
+      for (id = 10; id < 50; id++) {
+        heading = index(page, "HEAD" id) > 0; content = index(page, "FIRST" id) > 0
+        if (heading != content) bad = 1
+        total += heading } }
+    END { exit bad || total != 40 || NR < 3 }
+  ' "$elements/heading-flow.txt"; then
+    pass "$profile headings stay on the page of their content"
+  else
+    fail "$profile headings stay on the page of their content"
+  fi
+done
+
+{
+  printf '%s\n' '---' 'title: Informe de arquitectura del servicio de pagos' \
+    'author:' '  - name: Ada Ejemplo' '    affiliation: Grupo de Sistemas' \
+    'lang: es' 'md2pdf:' '  toc: true' '---' '' 'Preámbulo.' '' \
+    '## Jerarquía y paginación' '' 'Texto.'
+} > "$elements/front.md"
+for profile in general technical report academic; do
+  front_pdf=$OUTPUT/front-$profile.pdf
+  run_status "$profile front matter conversion succeeds" 0 \
+    "$CLI" --profile "$profile" "$elements/front.md" "$front_pdf"
+  pdftotext -f 1 -l 1 -bbox "$front_pdf" "$elements/front-cover.html"
+  if awk -F'"' '
+    /<word / { word = $0; gsub(/.*">|<\/word>.*/, "", word)
+      if (index("Informe de arquitectura del servicio de pagos", word) && words < 7) {
+        words++
+        if (previous_top != "" && $4 - previous_top < 1 && previous_top - $4 < 1) {
+          gap = $2 - previous_right
+          if (low == "" || gap < low) low = gap
+          if (gap > high) high = gap
+        }
+        previous_top = $4; previous_right = $6
+      }
+    }
+    END { exit words != 7 || high > low * 1.5 }
+  ' "$elements/front-cover.html"; then
+    pass "$profile cover title is neither hyphenated nor justified"
+  else
+    fail "$profile cover title is neither hyphenated nor justified"
+  fi
+  pdftocairo -svg -f 1 -l 1 "$front_pdf" "$elements/front-cover.svg"
+  assert_not_contains "$profile cover geometry is fainter than furniture rules" \
+    'stroke="rgb(78.4' "$elements/front-cover.svg"
+  pdftotext -f 2 -l 2 "$front_pdf" "$elements/front-contents.txt"
+  if [ "$(grep -c 'Índice' "$elements/front-contents.txt")" -eq 1 ]; then
+    pass "$profile contents page shows its title once"
+  else
+    fail "$profile contents page shows its title once"
+  fi
+  assert_contains "$profile contents page keeps its footer" \
+    "Informe de arquitectura" "$elements/front-contents.txt"
+  pdftotext -f 3 -l 3 "$front_pdf" "$elements/front-body.txt"
+  assert_not_contains "$profile body header never names the contents page" \
+    "Índice" "$elements/front-body.txt"
+  pdftotext -f 3 -l 3 -bbox "$front_pdf" "$elements/front-body.html"
+  pdftocairo -svg -f 3 -l 3 "$front_pdf" "$elements/front-body.svg"
+  if awk -F'"' '
+    FNR == NR {
+      if (/<word / && text_top == "") text_top = $4
+      if (/<word / && $4 - text_top < 1 && $8 > text_bottom) text_bottom = $8
+      next
+    }
+    /stroke-width="0.5"/ && !rule {
+      match($0, /matrix\([^)]*\)/)
+      count = split(substr($0, RSTART + 7, RLENGTH - 8), matrix, /, */)
+      rule = matrix[count]
+    }
+    END { exit !(text_bottom > 0 && rule >= text_bottom) }
+  ' "$elements/front-body.html" "$elements/front-body.svg"; then
+    pass "$profile header rule clears the header text"
+  else
+    fail "$profile header rule clears the header text"
+  fi
+done
+# --- End element rendering ---
+
 run_status "wide table conversion succeeds" 0 \
   "$CLI" "$SOURCE/wide-table.md" "$OUTPUT/wide-table.pdf"
 pdfinfo -f 1 -l 3 "$OUTPUT/wide-table.pdf" > "$TMP_ROOT/wide.info"
