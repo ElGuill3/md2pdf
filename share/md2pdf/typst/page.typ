@@ -64,8 +64,6 @@
 })
 
 #let cover-metadata(config, theme, title-supplied, options) = layout(size => {
-  set par(justify: false)
-  set text(hyphenate: false)
   let present = title-supplied and config.title != ""
   let title = text(size: options.title-size, weight: "bold", fill: theme.colors.accent, config.title)
   // Titles wrap between words; only a word wider than the page may hyphenate.
@@ -182,7 +180,12 @@
   v(options.top-spacing)
   v(5 * options.signature-cap)
   v(options.metadata-spacing)
-  cover-metadata(config, theme, title-supplied, options)
+  {
+    // Set outside `layout`, so its measurements use the same rules as the render.
+    set par(justify: false)
+    set text(hyphenate: false)
+    cover-metadata(config, theme, title-supplied, options)
+  }
   v(1fr)
   pagebreak()
 }

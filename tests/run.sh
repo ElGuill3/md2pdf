@@ -1862,6 +1862,39 @@ for profile in general technical report academic; do
     fail "$profile secondary text keeps 4.5:1 contrast"
   fi
 done
+sed '/^  toc: true$/a\
+  header:\
+    text: EXPLICIT_HEADER
+' "$elements/front.md" > "$elements/front-header.md"
+run_status "explicit header with contents conversion succeeds" 0 \
+  "$CLI" "$elements/front-header.md" "$OUTPUT/front-header.pdf"
+pdftotext -f 2 -l 2 "$OUTPUT/front-header.pdf" "$elements/front-header.txt"
+assert_contains "contents page keeps an explicit running header" \
+  "EXPLICIT_HEADER" "$elements/front-header.txt"
+
+{
+  printf '%s\n' '# Long alert' '' '> [!NOTE]' '> ALERT_START'
+  alert_line=0
+  while [ "$alert_line" -lt 80 ]; do
+    printf '>\n> Alert paragraph %s.\n' "$alert_line"
+    alert_line=$((alert_line + 1))
+  done
+  printf '>\n> ALERT_END\n'
+} > "$elements/long-alert.md"
+run_status "alert taller than a page conversion succeeds" 0 \
+  "$CLI" "$elements/long-alert.md" "$OUTPUT/long-alert.pdf"
+pdftotext "$OUTPUT/long-alert.pdf" "$elements/long-alert.txt"
+if awk '
+  BEGIN { RS = "\f" }
+  /ALERT_START/ { first = NR }
+  /ALERT_END/ { last = NR }
+  { paragraphs += gsub(/Alert paragraph/, "") }
+  END { exit !(first && last > first && paragraphs == 80) }
+' "$elements/long-alert.txt"; then
+  pass "alert taller than a page still breaks without losing content"
+else
+  fail "alert taller than a page still breaks without losing content"
+fi
 # --- End element rendering ---
 
 run_status "wide table conversion succeeds" 0 \
