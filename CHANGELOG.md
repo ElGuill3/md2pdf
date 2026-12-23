@@ -20,7 +20,8 @@ All notable changes to this project are documented here.
   without the new fonts get a warning and the fallback.
 - Code blocks use a light background, a thin border, and syntax colors that keep
   at least 4.5:1 contrast.
-- Tables and alerts that fit on one page are no longer split across pages.
+- Tables and alerts that take up to 80% of a page are no longer split across
+  pages.
 - Heading sizes descend evenly in every profile, without uppercase or tracking,
   and headings sit closer to the text they introduce.
 - Technical and academic paragraphs have more space between them.
@@ -41,7 +42,10 @@ All notable changes to this project are documented here.
 
 - Horizontal rules use the designed ornament with Pandoc 3.10, which emits
   `#divider()` instead of `#horizontalrule`.
-- Headings are never stranded at the bottom of a page.
+- Headings stay on the page of the content they introduce, except before a table
+  that needs its own landscape page.
+- Typed arrows such as `->` keep their characters in prose instead of becoming
+  symbols in fonts with contextual alternates.
 - The running header rule no longer touches its text, and the contents page
   title is not repeated in running headers.
 

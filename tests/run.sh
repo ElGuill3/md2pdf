@@ -1639,9 +1639,12 @@ if od -An -v -tu1 "$elements"/band-*.pgm | awk '
     for (i = 4; byte[i] != 32; i++) width = width * 10 + byte[i] - 48
     for (i++; byte[i] != 10; i++) height = height * 10 + byte[i] - 48
     start = i + 5
+    # At 144 dpi the 70.87pt page margins take 142 pixels; scanning from 90pt
+    # skips the decorative bar at the left of the band.
+    margin = 142; text_start = 180
     for (row = 0; row < height; row++) {
       band = ink = 0
-      for (column = 180; column < width - 142; column++) {
+      for (column = text_start; column < width - margin; column++) {
         value = byte[start + row * width + column]
         if (value < 255) band = 1
         if (value < 128) ink = 1
@@ -1738,8 +1741,8 @@ for profile in general:10.5 technical:10 report:10.5 academic:10.75; do
     fail "$profile table text is 9pt"
   fi
 done
-# Typst embeds the General body font, so its bold face is always available.
-pdftotext -bbox "$OUTPUT/table-general.pdf" "$elements/table.html"
+# Typst embeds Libertinus Serif, so Academic always has a real bold face.
+pdftotext -bbox "$OUTPUT/table-academic.pdf" "$elements/table.html"
 if awk -F'"' '
   />Weight<\/word>/ { width[++count] = $6 - $2 }
   END { exit !(count == 2 && width[1] > width[2] * 1.02) }
@@ -1906,6 +1909,234 @@ if awk '
   pass "alert taller than a page still breaks without losing content"
 else
   fail "alert taller than a page still breaks without losing content"
+fi
+
+# The heading page must hold the first rows of a table about one page tall.
+stranded=
+for rows in 32 35 38 41 44; do
+  {
+    printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' '---' ''
+    for spacer in 1 2 3 4 5; do printf 'Spacer %s.\n\n' "$spacer"; done
+    printf '# PARENT\n\n## CHILD\n\n| Key | Value |\n|:--|:--|\n'
+    row=1
+    while [ "$row" -le "$rows" ]; do
+      printf '| ROW%s | value |\n' "$row"
+      row=$((row + 1))
+    done
+  } > "$elements/tall-table.md"
+  run_status "table of $rows rows conversion succeeds" 0 \
+    "$CLI" "$elements/tall-table.md" "$OUTPUT/tall-table.pdf"
+  pdftotext "$OUTPUT/tall-table.pdf" "$elements/tall-table.txt"
+  # The running header repeats PARENT, so CHILD locates the headings.
+  awk '
+    BEGIN { RS = "\f" }
+    /CHILD/ { found = /ROW1\n/ && /ROW2\n/ }
+    END { exit !found }
+  ' "$elements/tall-table.txt" || stranded="$stranded $rows"
+done
+if [ -z "$stranded" ]; then
+  pass "headings stay with the first rows of a nearly full-page table"
+else
+  printf '  stranded at rows:%s\n' "$stranded" >&2
+  fail "headings stay with the first rows of a nearly full-page table"
+fi
+
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' '---' ''
+  table=10
+  while [ "$table" -lt 40 ]; do
+    [ $((table % 3)) -ne 0 ] || printf 'Spacer paragraph.\n\n'
+    printf '| CELL%s[^cell%s] | Value |\n|:--|:--|\n| a | b |\n| c | d |\n| e | f |\n\n' \
+      "$table" "$table"
+    printf ': CAPTION%s[^caption%s]\n\n' "$table" "$table"
+    printf '[^cell%s]: NOTECELL%s.\n\n[^caption%s]: NOTECAPTION%s.\n\n' \
+      "$table" "$table" "$table" "$table"
+    table=$((table + 1))
+  done
+} > "$elements/table-notes.md"
+for profile in general technical; do
+  run_status "$profile table note flow conversion succeeds" 0 \
+    "$CLI" --profile "$profile" "$elements/table-notes.md" "$OUTPUT/table-notes.pdf"
+  pdftotext "$OUTPUT/table-notes.pdf" "$elements/table-notes.txt"
+  # Typst keeps the first note of a block on its page; a later one that does not
+  # fit may follow, but no note may come before its reference.
+  if awk '
+    BEGIN { RS = "\f" }
+    { page = $0; gsub(/NOTECELL/, "cellnote", page); gsub(/NOTECAPTION/, "captionnote", page)
+      for (id = 10; id < 40; id++) {
+        if (index(page, "CAPTION" id)) { reference[id] = NR; total++ }
+        if (index(page, "captionnote" id)) first[id] = NR
+        if (index(page, "cellnote" id)) second[id] = NR } }
+    END {
+      for (id = 10; id < 40; id++)
+        if (first[id] != reference[id] || second[id] < reference[id]) bad = 1
+      exit bad || total != 30 || NR < 3
+    }
+  ' "$elements/table-notes.txt"; then
+    pass "$profile table notes never come before their table"
+  else
+    fail "$profile table notes never come before their table"
+  fi
+done
+
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' \
+    '  header: false' '  footer: false' '---' '' '# Counted' ''
+  for level in 1 2 3 4 5 6; do
+    printf '######' | cut -c "1-$level" | tr -d '\n'
+    printf ' Plain%s {.unnumbered}\n\nText.\n\n' "$level"
+  done
+  printf '## Nested\n'
+} > "$elements/unnumbered.md"
+for profile in technical report academic; do
+  run_status "$profile unnumbered heading conversion succeeds" 0 \
+    "$CLI" --profile "$profile" "$elements/unnumbered.md" "$OUTPUT/unnumbered.pdf"
+  pdftotext -layout "$OUTPUT/unnumbered.pdf" - | sed 's/^ *//; s/  */ /g' \
+    > "$elements/unnumbered.txt"
+  if [ "$(grep -Ec '^Plain[1-6]$' "$elements/unnumbered.txt")" -eq 6 ] &&
+     grep -Fx '1. Counted' "$elements/unnumbered.txt" >/dev/null &&
+     grep -Fx '1.1. Nested' "$elements/unnumbered.txt" >/dev/null; then
+    pass "$profile unnumbered headings print no number at any level"
+  else
+    fail "$profile unnumbered headings print no number at any level"
+  fi
+done
+
+# Joined characters may use only the glyphs that separate characters use.
+{
+  printf '%s\n' '---' 'title: "Title a -> b"' 'subtitle: "Sub a => b"' 'md2pdf:' \
+    '  toc: false' '  footer: {text: "Foot a <- b"}' '---' '' 'First a -> b page.' '' \
+    '## Head a -> b --> c' '' 'Prose a -> b => c <- d --> e <-> f.' '' \
+    '| Col a -> b |' '|:--|' '| Cell a => b |'
+} > "$elements/arrows.md"
+sed '/^---$/!{ /^|:--|$/!{ s/<->/< - >/g; s/-->/- - >/g; s/->/- >/g; s/=>/= >/g; s/<-/< -/g; }; }' \
+  "$elements/arrows.md" > "$elements/arrows-apart.md"
+for arrows in arrows arrows-apart; do
+  run_status "$arrows conversion succeeds" 0 \
+    "$CLI" "$elements/$arrows.md" "$OUTPUT/$arrows.pdf"
+  for page in 1 2; do
+    pdftocairo -svg -f "$page" -l "$page" "$OUTPUT/$arrows.pdf" - |
+      grep -c '<g id="glyph-'
+  done > "$elements/$arrows.count"
+done
+if [ "$(awk '$1 > 9' "$elements/arrows.count" | grep -c .)" -eq 2 ] &&
+   cmp "$elements/arrows.count" "$elements/arrows-apart.count" >/dev/null; then
+  pass "typed arrows are not drawn as ligatures"
+else
+  fail "typed arrows are not drawn as ligatures"
+fi
+pdftotext "$OUTPUT/arrows.pdf" "$elements/arrows.txt"
+assert_contains "typed arrows keep their characters" \
+  "Prose a -> b => c <- d --> e <-> f." "$elements/arrows.txt"
+
+printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' \
+  '  header: false' '  footer: false' '---' '' '- [ ]' '- [x]' '- [ ] Named' \
+  > "$elements/empty-task.md"
+run_status "empty task conversion succeeds" 0 \
+  "$CLI" "$elements/empty-task.md" "$OUTPUT/empty-task.pdf"
+if [ "$(pdftotext -layout "$OUTPUT/empty-task.pdf" - | tr -d '\f' |
+    tr -s ' \n' '  ' | sed 's/^ *//; s/ *$//')" = '☐ ☒ ☐ Named' ]; then
+  pass "empty task items show only their checkbox"
+else
+  fail "empty task items show only their checkbox"
+fi
+
+# Rename the rule in the output of Pandoc to emulate the versions around 3.10.
+for rule_name in divider horizontalrule; do
+  rule_bin=$elements/pandoc-$rule_name
+  mkdir -p "$rule_bin"
+  case $rule_name in
+    divider) rule_edit='s/^#horizontalrule$/#divider()/' ;;
+    horizontalrule) rule_edit='s/^#divider()$/#horizontalrule/' ;;
+  esac
+  # shellcheck disable=SC2016 # The generated script expands its own variables.
+  {
+    printf '#!/bin/sh\n'
+    printf 'case " $* " in *" --to=typst "*) ;; *) exec "$REAL_PANDOC" "$@" ;; esac\n'
+    printf '"$REAL_PANDOC" "$@" > "$RULE_OUTPUT" || exit\n'
+    printf 'sed "$RULE_EDIT" "$RULE_OUTPUT"\n'
+  } > "$rule_bin/pandoc"
+  chmod +x "$rule_bin/pandoc"
+  run_status "$rule_name conversion succeeds" 0 \
+    env PATH="$rule_bin:$PATH" REAL_PANDOC="$(command -v pandoc)" \
+      RULE_EDIT="$rule_edit" RULE_OUTPUT="$elements/$rule_name.typ" \
+      "$CLI" "$elements/rule.md" "$OUTPUT/$rule_name.pdf"
+  pdftotext -bbox "$OUTPUT/$rule_name.pdf" - | grep '<word' \
+    > "$elements/$rule_name.words"
+done
+if grep -F '>After<' "$elements/divider.words" >/dev/null &&
+   cmp "$elements/divider.words" "$elements/horizontalrule.words" >/dev/null; then
+  pass "horizontal rules take the same space with every Pandoc version"
+else
+  fail "horizontal rules take the same space with every Pandoc version"
+fi
+
+# An alert that fits at the page width can be taller than a page in its cell.
+{
+  cell_rule='+----------+------------------------------------------------------------+'
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' '---' '' "$cell_rule"
+  printf '| %-8s | %-58s |\n' '::: note' 'Side'
+  cell_word=100
+  while [ "$cell_word" -lt 300 ]; do
+    printf '| %-8s | %-58s |\n' "CELL$cell_word" ''
+    cell_word=$((cell_word + 1))
+  done
+  printf '| %-8s | %-58s |\n%s\n' ':::' '' "$cell_rule"
+} > "$elements/cell-alert.md"
+run_status "alert in a narrow cell conversion succeeds" 0 \
+  "$CLI" "$elements/cell-alert.md" "$OUTPUT/cell-alert.pdf"
+if [ "$(pdftotext "$OUTPUT/cell-alert.pdf" - | grep -o 'CELL[0-9]*' |
+    sort -u | grep -c .)" -eq 200 ]; then
+  pass "an alert in a narrow cell loses no content"
+else
+  fail "an alert in a narrow cell loses no content"
+fi
+
+printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' '---' '' \
+  '+------------------+------------------+' '| Weight           | Other            |' \
+  '+------------------+------------------+' '| Weight           | Other            |' \
+  '+==================+==================+' '| Weight           | Other            |' \
+  '+------------------+------------------+' > "$elements/header-rows.md"
+run_status "multi-row table header conversion succeeds" 0 \
+  "$CLI" --profile academic "$elements/header-rows.md" "$OUTPUT/header-rows.pdf"
+pdftotext -bbox "$OUTPUT/header-rows.pdf" "$elements/header-rows.html"
+if awk -F'"' '
+  />Weight<\/word>/ { width[++count] = $6 - $2 }
+  END { exit !(count == 3 && width[1] > width[3] * 1.02 && width[2] > width[3] * 1.02) }
+' "$elements/header-rows.html"; then
+  pass "every row of a multi-row table header is bold"
+else
+  fail "every row of a multi-row table header is bold"
+fi
+# An alert in a deep list is much narrower, and so taller, than on the full page.
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' '---' ''
+  for alert_words in 280 300 320 340 360 380; do
+    indent=
+    for level in 1 2 3 4 5 6 7 8; do
+      printf '%s- level %s\n\n' "$indent" "$level"
+      indent="$indent    "
+    done
+    printf '%s> [!NOTE]\n%s> DEEP' "$indent" "$indent"
+    word=1
+    while [ "$word" -lt "$alert_words" ]; do
+      printf ' DEEP'
+      word=$((word + 1))
+    done
+    printf '\n\nEnd of list.\n\n'
+  done
+} > "$elements/deep-alert.md"
+run_status "deeply nested alert conversion succeeds" 0 \
+  "$CLI" "$elements/deep-alert.md" "$OUTPUT/deep-alert.pdf"
+pdftotext -bbox "$OUTPUT/deep-alert.pdf" "$elements/deep-alert.html"
+if awk -F'"' '
+  /<page / { bottom = $4 - 79 }
+  />DEEP<\/word>/ && $8 <= bottom { words++ }
+  END { exit words != 1980 }
+' "$elements/deep-alert.html"; then
+  pass "deeply nested alerts keep all their text inside the page body"
+else
+  fail "deeply nested alerts keep all their text inside the page body"
 fi
 # --- End element rendering ---
 

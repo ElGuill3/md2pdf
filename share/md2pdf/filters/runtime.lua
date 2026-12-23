@@ -1040,12 +1040,25 @@ local function task_state(item)
   local first = item[1]
   if not first or (first.t ~= "Plain" and first.t ~= "Para") then return nil end
   local box, space = first.content[1], first.content[2]
-  if not box or box.t ~= "Str" or not space or space.t ~= "Space" then
+  -- An empty task holds only its box.
+  if not box or box.t ~= "Str" or (space and space.t ~= "Space") then
     return nil
   end
   if box.text == "☒" then return "true" end
   if box.text == "☐" then return "false" end
   return nil
+end
+
+-- Mark typed arrows, with smart dashes, so the theme prints them literally. Code
+-- elements are never marked and keep the ligatures of their font.
+local function typed_arrow(str)
+  local text = str.text:gsub("\226\128[\147\148]", "-")
+  if not text:find("%-[<>=]") and not text:find("[<>=][<>=%-]") then return nil end
+  return {
+    pandoc.RawInline("typst", "#md2pdf-arrows["),
+    str,
+    pandoc.RawInline("typst", "]"),
+  }
 end
 
 local task_list_count = 0
@@ -1059,7 +1072,7 @@ local function task_list(list)
     if state then
       has_task = true
       item[1].content:remove(1)
-      item[1].content:remove(1)
+      if #item[1].content > 0 then item[1].content:remove(1) end
     end
     if item[1] and item[1].t == "Para" then tight = false end
   end
@@ -1184,6 +1197,7 @@ function Pandoc(document)
     Div = div_alert,
   })
   document = document:walk({ BulletList = task_list })
+  document = document:walk({ Str = typed_arrow })
   document = document:walk({ Table = prepare_table(config) })
   return document
 end

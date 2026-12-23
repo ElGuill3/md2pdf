@@ -1,3 +1,5 @@
+#import "theme.typ": literal-arrows
+
 #let is-spanish(lang) = {
   let normalized = lower(lang)
   normalized == "es" or normalized.starts-with("es-")
@@ -126,6 +128,8 @@
       config.title
     }
     let label = if config.header.text != "" { config.header.text } else { chapter }
+    // A chapter handled its own arrows and may hold code, which keeps its ligatures.
+    if type(label) == str { label = literal-arrows(label) }
     set text(size: 9pt, fill: theme.colors.gray-mid)
     set par(leading: 0.5em, justify: false)
     stack(
@@ -163,7 +167,7 @@
             ),
           )
         },
-        text(label),
+        literal-arrows(label),
       ),
     )
   }
@@ -184,6 +188,7 @@
     // Set outside `layout`, so its measurements use the same rules as the render.
     set par(justify: false)
     set text(hyphenate: false)
+    show: literal-arrows
     cover-metadata(config, theme, title-supplied, options)
   }
   v(1fr)

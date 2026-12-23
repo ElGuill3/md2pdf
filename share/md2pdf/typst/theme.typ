@@ -1,8 +1,8 @@
 // Pandoc emits `#divider()` since 3.10 and `#horizontalrule` before that.
-#let horizontalrule = {
+// A block with its own spacing takes the same room for both names.
+#let horizontalrule = block(width: 100%, above: 1.6em, below: 1.6em, {
   let accent-gold = rgb("#c2a24a")
   let gray-light = rgb("#cccccc")
-  v(0.5em)
   grid(
     columns: (1fr, 10pt, 1fr),
     gutter: 0pt,
@@ -10,7 +10,17 @@
     align(horizon, circle(radius: 2.5pt, fill: accent-gold)),
     align(horizon, line(length: 100%, stroke: gradient.linear(gray-light, rgb("#ffffff00")))),
   )
-  v(0.5em)
+})
+
+// Fonts such as Inter draw typed arrows (`->`, `=>`) as symbols, and smart
+// typography joins their hyphens; prose shows the characters as typed. Other
+// text keeps its contextual alternates, which some scripts need.
+#let literal-arrows(body) = {
+  show regex("[-–—]+[<>=][-–—<>=]*|[<>=][-–—<>=]+"): it => text(
+    features: (calt: 0),
+    it.text.replace("—", "---").replace("–", "--"),
+  )
+  body
 }
 
 // A light syntax theme whose tokens all keep 4.5:1 contrast on `code-block`.
@@ -39,11 +49,28 @@
   )
 }
 
-// Content that fits on one page moves whole; taller content still breaks.
-#let keep-together(body) = layout(size => {
-  let height = measure(block(width: size.width, body)).height
-  block(width: 100%, breakable: height > size.height, body)
-})
+// How many tables enclose the current content.
+#let table-depth = state("md2pdf-table-depth", 0)
+
+// Content up to 80% of the page height moves whole, which leaves room for the
+// headings before it; taller content may break. The page gives the size because
+// Typst misplaces the footnotes of an unbreakable block inside `layout`.
+#let keep-together(body) = context {
+  let (width, height) = (page.width, page.height)
+  if page.flipped { (width, height) = (height, width) }
+  // Typst folds four equal margins into one length.
+  let margin(side) = (if type(page.margin) == dictionary { page.margin.at(side) } else { page.margin }).length
+  // Lists and quotes indent their content, which makes it narrower and taller.
+  width -= calc.max(margin("left"), here().position().x) + margin("right")
+  height -= margin("top") + margin("bottom")
+  let keep(width) = {
+    let needed = measure(block(width: width, body)).height
+    block(width: 100%, breakable: needed > 80% * height, body)
+  }
+  // A table cell can be much narrower than the page, so there only `layout`
+  // tells whether the content fits; a wrong guess would cut it off.
+  if table-depth.get() == 0 { keep(width) } else { layout(size => keep(size.width)) }
+}
 
 #let alert-label(lang, kind) = {
   let normalized = lower(lang)
@@ -105,6 +132,7 @@
   let marker(depth) = {
     item.step()
     context {
+      // A repeated table header lays its list out again, so the count can pass the end.
       let done = tasks.at(calc.rem(item.get().first() - 1, tasks.len()))
       let regular = list.marker.at(calc.rem(depth, list.marker.len()))
       if done == none { regular } else {
@@ -115,9 +143,9 @@
   list(tight: tight, marker: marker, ..items)
 }
 
-#let heading-content(it, numbered: false) = context {
-  if numbered {
-    counter(heading).display("1.1.1.")
+#let heading-content(it) = context {
+  if it.numbering != none {
+    counter(heading).display(it.numbering)
     h(0.5em)
   }
   it.body
@@ -157,7 +185,7 @@
         fill: accent.lighten(92%),
         stroke: (left: 4pt + accent-gold),
         inset: (x: 10pt, y: 6pt),
-        text(size: heading-size(1), weight: "bold", fill: accent, heading-content(it, numbered: config.section_numbering)),
+        text(size: heading-size(1), weight: "bold", fill: accent, heading-content(it)),
       )
     } else if theme.heading-style == "report" {
       block(
@@ -170,7 +198,7 @@
           gutter: 10pt,
           align: horizon,
           rect(width: 4pt, height: 26pt, fill: accent-gold),
-          text(size: heading-size(1), weight: "bold", fill: accent, heading-content(it, numbered: config.section_numbering)),
+          text(size: heading-size(1), weight: "bold", fill: accent, heading-content(it)),
         ),
       )
     } else if theme.heading-style == "academic" {
@@ -180,7 +208,7 @@
         fill: accent.lighten(96%),
         stroke: (bottom: 0.6pt + accent-gold),
         inset: (x: 9pt, y: 5pt),
-        text(size: heading-size(1), weight: "bold", fill: accent, heading-content(it, numbered: config.section_numbering)),
+        text(size: heading-size(1), weight: "bold", fill: accent, heading-content(it)),
       )
     } else {
       block(
@@ -189,7 +217,7 @@
         fill: accent.lighten(96%),
         stroke: (left: 3pt + accent-gold),
         inset: (x: 10pt, y: 6pt),
-        text(size: heading-size(1), weight: "bold", fill: accent, heading-content(it, numbered: config.section_numbering)),
+        text(size: heading-size(1), weight: "bold", fill: accent, heading-content(it)),
       )
     }
   }
@@ -201,7 +229,7 @@
       weight: "bold",
       fill: heading-colors.at(calc.min(it.level, 6) - 1),
     )
-    heading-content(it, numbered: config.section_numbering)
+    heading-content(it)
   }
 
   show heading: it => {
@@ -265,9 +293,16 @@
   show table: set text(size: theme.table-size, hyphenate: true)
   show table: it => {
     // Pandoc omits the header element for tables without header text.
-    let has-header = it.children.any(child => child.func() == table.header)
-    show table.cell.where(y: 0): set text(..if has-header { (weight: "bold") })
+    let header-cells = it.children.filter(child => child.func() == table.header).map(child => child.children).flatten()
+    let area = header-cells.map(cell => cell.at("colspan", default: 1) * cell.at("rowspan", default: 1)).sum(default: 0)
+    let header-rows = area / it.columns.len()
+    show table.cell: cell => {
+      set text(weight: "bold") if cell.y < header-rows
+      cell
+    }
+    table-depth.update(depth => depth + 1)
     it
+    table-depth.update(depth => depth - 1)
   }
   show table: set par(justify: false, leading: 0.45em, linebreaks: "optimized")
   show figure.where(kind: table): set block(breakable: true)
