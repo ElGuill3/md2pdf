@@ -12,8 +12,8 @@ local profiles = {
       margins = {
         top = 56.69291339,
         bottom = 56.69291339,
-        left = 51.02362205,
-        right = 51.02362205,
+        left = 70.86614173,
+        right = 70.86614173,
       },
     },
     cover = true,
@@ -38,8 +38,8 @@ local profiles = {
       margins = {
         top = 70.86614173,
         bottom = 70.86614173,
-        left = 68.03149606,
-        right = 68.03149606,
+        left = 90,
+        right = 90,
       },
     },
     cover = true,
@@ -526,7 +526,7 @@ local function write_config(config)
   handle:close()
 
   local preferred_body = config.profile == "academic" and
-    "Libertinus Serif" or "Inter"
+    "Libertinus Serif" or "Liberation Sans"
   local fonts, font_message = io.open(stage_dir .. "/preferred-fonts.txt", "wb")
   if not fonts then
     abort("cannot write preferred font policy: " .. tostring(font_message))

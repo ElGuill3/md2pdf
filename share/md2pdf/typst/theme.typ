@@ -12,7 +12,7 @@
   )
 })
 
-// Fonts such as Inter draw typed arrows (`->`, `=>`) as symbols, and smart
+// Some fonts draw typed arrows (`->`, `=>`) as symbols, and smart
 // typography joins their hyphens; prose shows the characters as typed. Other
 // text keeps its contextual alternates, which some scripts need.
 #let literal-arrows(body) = {
@@ -112,8 +112,11 @@
     inset: (x: 12pt, y: 9pt),
     radius: (right: 4pt),
     {
-      text(size: 9pt, weight: "bold", tracking: 0.5pt, fill: accent, alert-label(lang, kind))
-      v(0.25em)
+      block(
+        sticky: true,
+        below: 0.65em,
+        text(size: 9pt, weight: "bold", tracking: 0.5pt, fill: accent, alert-label(lang, kind)),
+      )
       body
     },
   ))
@@ -168,12 +171,9 @@
   let gray-mid = theme.colors.gray-mid
   let gray-light = theme.colors.gray-light
 
-  set heading(numbering: if config.section_numbering { "1.1.1." } else { none })
+  set heading(numbering: if config.section_numbering { "1.1" } else { none })
 
   let heading-size(level) = theme.heading-sizes.at(calc.min(level, 5) - 1)
-  // Space above and below each level, always closer to the text it introduces.
-  // Level one keeps part of its space inside, so it also clears the running header.
-  let heading-spacing = ((1, 1), (2.1, 0.9), (1.8, 0.8), (1.6, 0.75), (1.5, 0.75), (1.5, 0.75))
   let heading-colors = (accent, accent, accent-light, gray-mid, gray-mid, gray-mid)
 
   show heading.where(level: 1): it => {
@@ -205,9 +205,8 @@
       block(
         width: 100%,
         breakable: true,
-        fill: accent.lighten(96%),
         stroke: (bottom: 0.6pt + accent-gold),
-        inset: (x: 9pt, y: 5pt),
+        inset: (y: 5pt),
         text(size: heading-size(1), weight: "bold", fill: accent, heading-content(it)),
       )
     } else {
@@ -224,21 +223,19 @@
 
   show heading: it => {
     if it.level == 1 { return it }
+    // The deepest levels share their size, so italics set them apart.
+    let deepest = it.level >= 5
     set text(
       size: heading-size(it.level),
-      weight: "bold",
+      weight: if deepest { "regular" } else { "bold" },
+      style: if deepest { "italic" } else { "normal" },
       fill: heading-colors.at(calc.min(it.level, 6) - 1),
     )
     heading-content(it)
   }
 
-  show heading: it => {
-    let (above, below) = heading-spacing.at(calc.min(it.level, 6) - 1)
-    set block(above: above * theme.text-size, below: below * theme.text-size)
-    it
-  }
-
   // Outermost heading rule: no level may be stranded at the bottom of a page.
+  // The block keeps the spacing of Typst, wider above a heading than below it.
   show heading: it => block(width: 100%, sticky: true, it)
 
   show raw.where(block: false): it => {
@@ -275,21 +272,15 @@
     v(0.4em)
   }
 
+  // Academic tables have three rules: the outer two belong to the block around
+  // the table, and the inner one is the line that Pandoc puts after the header.
+  let ruled = theme.name == "academic"
   set table(
-    stroke: (x, y) => if y == 0 {
-      (bottom: 2pt + accent)
-    } else {
-      (bottom: 0.5pt + rgb("#e0e0e0"))
-    },
-    fill: (_, y) => if y == 0 {
-      rgb("#f0f4f8")
-    } else if calc.odd(y) {
-      white
-    } else {
-      rgb("#f8fafc")
-    },
+    stroke: (_, _) => if not ruled { (bottom: 0.5pt + rgb("#dde2e8")) },
+    fill: (_, y) => if y == 0 and not ruled { rgb("#f0f4f8") },
     inset: theme.table-inset,
   )
+  set table.hline(stroke: if ruled { 0.5pt + black } else { 1pt + accent })
   show table: set text(size: theme.table-size, hyphenate: true)
   show table: it => {
     // Pandoc omits the header element for tables without header text.
@@ -301,7 +292,7 @@
       cell
     }
     table-depth.update(depth => depth + 1)
-    it
+    if ruled { block(stroke: (y: 0.8pt + black), it) } else { it }
     table-depth.update(depth => depth - 1)
   }
   show table: set par(justify: false, leading: 0.45em, linebreaks: "optimized")
@@ -310,13 +301,25 @@
   show figure.where(kind: table): set figure.caption(position: top)
   show figure.where(kind: image): set figure.caption(position: bottom)
   show figure.caption: it => {
-    set text(size: 9pt, style: "italic", fill: gray-mid)
-    it
+    set text(size: 9pt, fill: gray-mid)
+    if it.supplement != none and it.numbering != none {
+      text(weight: "bold", fill: accent, {
+        it.supplement
+        sym.space.nobreak
+        it.counter.display(it.numbering)
+        it.separator
+      })
+      // The separator ends with a space, and the caption can start with another.
+      h(0pt, weak: true)
+    }
+    text(style: if theme.name == "academic" { "italic" } else { "normal" }, it.body)
   }
 
   show divider: horizontalrule
 
   show link: it => {
+    // The number of a footnote links to its reference without an underline.
+    if type(it.dest) == location and it.body.func() == super { return it }
     set text(fill: accent-light)
     underline(it)
   }
@@ -342,13 +345,17 @@
   // Typst gives block quotes 2.4em; use the ordinary paragraph spacing instead.
   show quote.where(block: true): set block(above: auto, below: auto)
   show quote.where(block: true): it => {
-    block(
-      width: 100%,
-      inset: (left: 12pt, right: 8pt, y: 8pt),
-      stroke: (left: 3pt + accent-gold),
-      fill: rgb("#f8f6f0"),
-      text(style: "italic", fill: rgb("#444444"), it.body),
-    )
+    if theme.name == "academic" {
+      block(width: 100%, inset: (x: 1.5em), text(size: 10pt, it.body))
+    } else {
+      block(
+        width: 100%,
+        inset: (left: 12pt, right: 8pt, y: 8pt),
+        stroke: (left: 3pt + accent-gold),
+        fill: rgb("#f8f6f0"),
+        text(fill: rgb("#3f4650"), it.body),
+      )
+    }
   }
 
   set footnote.entry(
@@ -357,7 +364,13 @@
   )
   show footnote.entry: it => {
     set text(size: theme.footnote-size, fill: if theme.name == "academic" { accent } else { gray-mid })
-    it
+    let reference = it.note.location()
+    let number = numbering(it.note.numbering, ..counter(footnote).at(reference))
+    grid(
+      columns: (auto, 1fr),
+      column-gutter: 0.5em,
+      link(reference, super(number)), it.note.body,
+    )
   }
 
   show strike: it => {

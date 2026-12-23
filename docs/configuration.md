@@ -98,15 +98,28 @@ compatibility. Prefer the namespaced schema for new documents.
 | Profile | Cover | Contents | Section numbers | Distinguishing defaults |
 |---|---:|---:|---:|---|
 | `general` | Yes | Depth 3 | No | A4, balanced margins |
-| `technical` | Yes | Depth 4 | Yes | Compact margins and dense type |
-| `report` | Yes | Depth 3 | Yes | Wider formal margins |
-| `academic` | Yes | No | Yes | Restrained margins, serif body, and numbered equations |
+| `technical` | Yes | Depth 4 | Yes | Shorter top and bottom margins, dense type, and ragged-right text |
+| `report` | Yes | Depth 3 | Yes | Even margins and chapter-like headings |
+| `academic` | Yes | No | Yes | Wide side margins, serif body, and numbered equations |
 
 Any explicit layout value is applied after these defaults.
 
 Every enabled cover, including `academic`, occupies a dedicated page using the
 configured paper and orientation. Cover pages suppress the header, footer, and
 page number; body furniture begins on the following page.
+
+| Profile | Cover |
+|---|---|
+| `general` | A ribbon of fine lines around the title |
+| `technical` | An abstract source listing with the title inside |
+| `report` | Layered data curves below the title |
+| `academic` | A dark bound-thesis page with the title between two rules |
+
+Covers fill the whole sheet with color, so they use more ink, and a printer that
+cannot print to the edge leaves a white border. Long titles and author lists use
+smaller type to stay on the page; more than six authors run as one paragraph.
+The date is printed as written. Set `md2pdf.cover: false` to omit the
+page.
 
 ## Running Furniture
 

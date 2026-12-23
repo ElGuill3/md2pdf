@@ -224,6 +224,7 @@ typst/template.typ
 typst/document.typ
 typst/theme.typ
 typst/page.typ
+typst/cover.typ
 typst/profiles/shared.typ
 typst/profiles/general.typ
 typst/profiles/technical.typ

@@ -279,6 +279,7 @@ typst/template.typ
 typst/document.typ
 typst/theme.typ
 typst/page.typ
+typst/cover.typ
 typst/profiles/shared.typ
 typst/profiles/general.typ
 typst/profiles/technical.typ
@@ -334,7 +335,7 @@ trap 'signal_exit 143' TERM
 mkdir -p "$stage_dir/runtime/profiles" "$stage_dir/assets" \
   "$stage_dir/citations" || \
   fail 4 "cannot prepare the staging directory"
-for runtime_file in template.typ document.typ theme.typ page.typ; do
+for runtime_file in template.typ document.typ theme.typ page.typ cover.typ; do
   cp "$data_dir/typst/$runtime_file" "$stage_dir/runtime/$runtime_file" || \
     fail 4 "cannot stage runtime file: typst/$runtime_file"
 done

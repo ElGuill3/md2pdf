@@ -387,39 +387,64 @@ for profile in general technical report academic; do
   profile_cover_bbox=$TMP_ROOT/profile-$profile-cover.html
   run_status "$profile cover exports page-scale vector geometry" 0 \
     pdftocairo -svg -f 1 -l 1 "$profile_pdf" "$profile_cover_svg"
-  if awk -F'"' '
-    $4 == "0.7" {
-      split($16, point, " ")
-      if (point[2] > 595.4 && point[2] < 595.8 && point[3] > 841) found=1
-    }
-    END { exit !found }
-  ' "$profile_cover_svg"; then
-    pass "$profile Fibonacci spiral uses the 0.05 percent page-width overscan"
-  else
-    fail "$profile Fibonacci spiral uses the 0.05 percent page-width overscan"
-  fi
-  if awk -F'"' '
-    $4 == "0.7" {
-      transform=$18
-      gsub(/[(), ]+/, " ", transform)
-      split(transform, matrix, " ")
-      if (matrix[6] < 0 && matrix[7] < 0) found=1
-    }
-    END { exit !found }
-  ' "$profile_cover_svg"; then
-    pass "$profile Fibonacci outer frame is clipped beyond the top and left edges"
-  else
-    fail "$profile Fibonacci outer frame is clipped beyond the top and left edges"
-  fi
-  if awk '
-    /<path fill="none" stroke-width=/ { count++ }
-    END { exit count != 7 }
-  ' "$profile_cover_svg"; then
-    pass "$profile cover contains only the page-scale Fibonacci geometry"
-  else
-    fail "$profile cover contains only the page-scale Fibonacci geometry"
-  fi
   pdftotext -f 1 -l 1 -bbox "$profile_pdf" "$profile_cover_bbox"
+  # The last row and column may hold only part of a pixel, so skip them.
+  pdftoppm -f 1 -singlefile -r 36 -gray "$profile_pdf" "$TMP_ROOT/profile-$profile-edges"
+  if od -An -v -tu1 "$TMP_ROOT/profile-$profile-edges.pgm" | awk '
+    { for (field = 1; field <= NF; field++) byte[++count] = $field }
+    END {
+      for (i = 4; byte[i] != 32; i++) width = width * 10 + byte[i] - 48
+      for (i++; byte[i] != 10; i++) height = height * 10 + byte[i] - 48
+      start = i + 5
+      for (row = 0; row < height - 1; row++)
+        for (column = 0; column < width - 1; column++)
+          if ((row == 0 || row == height - 2 || column == 0 || column == width - 2) &&
+              byte[start + row * width + column] > 250) bad = 1
+      exit bad || width < 100
+    }
+  '; then
+    pass "$profile cover color reaches every edge of the sheet"
+  else
+    fail "$profile cover color reaches every edge of the sheet"
+  fi
+  if awk -F'"' -v profile="$profile" '
+    FNR == NR {
+      if (/>Profile<\/word>/) title_top = $4
+      if (/>One<\/word>/) subtitle_top = $4
+      next
+    }
+    /<path fill="none"/ {
+      curved = / d="[^"]* C /
+      if ($4 > 0.89 && $4 < 0.91 && curved) ribbon++
+      if ($4 > 0.79 && $4 < 0.81 && /stroke="rgb\(100%, 100%, 100%\)"/) layers++
+      if ($4 > 2.19 && $4 < 2.21) {
+        series++
+        match($0, / d="[^"]*"/)
+        points = split(substr($0, RSTART + 4, RLENGTH - 5), point, " ")
+        for (i = 1; i <= points; i++) if (point[i] ~ /^[ML]$/) {
+          if (first == "") first = point[i + 1]
+          last = point[i + 1]
+        }
+      }
+      if ($4 > 0.99 && $4 < 1.01) {
+        match($0, /matrix\([^)]*\)/)
+        fields = split(substr($0, RSTART + 7, RLENGTH - 8), matrix, /, */)
+        rule[++rules] = matrix[fields]
+      }
+    }
+    / C / && !/<path d=/ { curves++ }
+    /fill="rgb\(70.19/ { marks++ }
+    END {
+      if (profile == "general") exit ribbon != 46
+      if (profile == "technical") exit marks != 36
+      if (profile == "report") exit !(layers == 13 && series == 1 && first < 0.1 && last > 595)
+      exit !(rules == 2 && rule[1] < title_top && rule[2] > title_top && rule[2] < subtitle_top && !curves)
+    }
+  ' "$profile_cover_bbox" "$profile_cover_svg"; then
+    pass "$profile cover shows its own artwork"
+  else
+    fail "$profile cover shows its own artwork"
+  fi
   if awk -F'"' '
     /<page / { width=$2; height=$4 }
     /<word / && ($2 < 0 || $4 < 0 || $6 > width || $8 > height) { overflow=1 }
@@ -514,12 +539,12 @@ for profile in general technical report academic; do
     technical)
       assert_contains "Technical footer uses document-title semantics" \
         "Profile Reference" "$profile_last_page_text"
-      assert_contains "Technical numbers sections by default" "1. Architecture" "$profile_text"
+      assert_contains "Technical numbers sections by default" "1 Architecture" "$profile_text"
       ;;
     report)
       assert_contains "Report footer uses document-title semantics" \
         "Profile Reference" "$profile_last_page_text"
-      assert_contains "Report numbers sections by default" "1. Architecture" "$profile_text"
+      assert_contains "Report numbers sections by default" "1 Architecture" "$profile_text"
       ;;
     academic)
       assert_contains "Academic footer uses document-title semantics" \
@@ -699,7 +724,7 @@ for profile in general technical report academic; do
   fi
   assert_not_contains "$profile keeps TOC disabled" "Contents" "$TMP_ROOT/structure-$profile.txt"
   assert_not_contains "$profile keeps section numbering disabled" \
-    "1. Override heading" "$TMP_ROOT/structure-$profile.txt"
+    "1 Override heading" "$TMP_ROOT/structure-$profile.txt"
   assert_not_contains "$profile keeps default profile header disabled" \
     " · Structure Overrides" "$TMP_ROOT/structure-$profile.txt"
   if awk -F'"' '
@@ -740,7 +765,7 @@ assert_contains "title backslash survives" 'with a \' "$TMP_ROOT/complex.joined.
 assert_contains "title backslash word survives" "backslash" "$TMP_ROOT/complex.txt"
 assert_contains "structured author name survives" "Ada Lovelace" "$TMP_ROOT/complex.txt"
 assert_contains "structured affiliation list survives" \
-  "Analytical Society; Computing Group" "$TMP_ROOT/complex.txt"
+  "Analytical Society; Computing Group" "$TMP_ROOT/complex.joined.txt"
 assert_contains "author list survives" "Grace Hopper" "$TMP_ROOT/complex.txt"
 assert_not_contains "top-level false TOC is honored" "Contents" "$TMP_ROOT/complex.txt"
 pdfinfo "$OUTPUT/complex.pdf" > "$TMP_ROOT/complex.info"
@@ -1366,8 +1391,10 @@ contrast_functions='
     return 0.2126 * channel(substr(hex, 1, 2)) + \
       0.7152 * channel(substr(hex, 3, 2)) + 0.0722 * channel(substr(hex, 5, 2))
   }
-  function contrast(background, hex) {
-    return (background + 0.05) / (luminance(hex) + 0.05)
+  function contrast(background, hex,    ink) {
+    ink = luminance(hex)
+    if (ink > background) return (ink + 0.05) / (background + 0.05)
+    return (background + 0.05) / (ink + 0.05)
   }
 '
 
@@ -1533,9 +1560,6 @@ for profile in general technical report academic; do
   else
     fail "$profile cover title is neither hyphenated nor justified"
   fi
-  pdftocairo -svg -f 1 -l 1 "$front_pdf" "$elements/front-cover.svg"
-  assert_not_contains "$profile cover geometry is fainter than furniture rules" \
-    'stroke="rgb(78.4' "$elements/front-cover.svg"
   pdftotext -f 2 -l 2 "$front_pdf" "$elements/front-contents.txt"
   if [ "$(grep -c 'Índice' "$elements/front-contents.txt")" -eq 1 ]; then
     pass "$profile contents page shows its title once"
@@ -1586,8 +1610,9 @@ for profile in general technical report academic; do
       if (level != 6) exit 1
       for (i = 2; i <= 4; i++) if (height[i] >= height[i - 1]) bad = 1
       if (height[5] > height[4] + 0.01 || height[6] > height[5] + 0.01) bad = 1
+      # Levels five and six are italic, so they are compared with each other.
       for (i = 2; i <= 6; i++) {
-        change = ratio[i] / ratio[1]
+        change = ratio[i] / ratio[i < 5 ? 1 : 5]
         if (change < 0.98 || change > 1.02) bad = 1
       }
       exit bad
@@ -1622,6 +1647,91 @@ for profile in general technical report academic; do
   else
     fail "$profile deepest headings share the level-four color"
   fi
+  if awk '
+    /<text .*Rank/ { level++; bold = /<b>/; italic = /<i>/
+      if (level < 5 ? !bold || italic : bold || !italic) bad = 1 }
+    END { exit bad || level != 6 }
+  ' "$elements/hierarchy.xml"; then
+    pass "$profile levels five and six are italic instead of bold"
+  else
+    fail "$profile levels five and six are italic instead of bold"
+  fi
+done
+# The loop ends with Academic. Glyphs take their color from a group, so a filled
+# path is a box or a rule; the rule under each title is the only one here.
+pdftocairo -svg "$OUTPUT/hierarchy.pdf" "$elements/hierarchy.svg"
+if awk '
+  /^<path fill-rule=/ { fills++; if (!/fill="rgb\(61\.1/) bad = 1 }
+  END { exit bad || fills != 1 }
+' "$elements/hierarchy.svg"; then
+  pass "academic level-one headings keep their rule without a fill"
+else
+  fail "academic level-one headings keep their rule without a fill"
+fi
+
+# Crowded covers: all metadata stays on the first page, apart from each other.
+cover_title='Editorial design for multilingual document systems: criteria for layout, legibility, and maintenance over the long term'
+cover_handle=$(printf '_national_laboratory%.0s' 1 2 3 4 5)
+cover_word=Electroencephalographicallyinterdisciplinaryoverspecialization
+for cover_case in long:4 crowd:20 word:1 identifier:1 handle:1 names:2 names:3 names:5 names:6; do
+  cover_authors=${cover_case#*:}
+  cover_case=${cover_case%:*}
+  for cover_page in a4:portrait a5:landscape legal:portrait; do
+    {
+      printf '%s\n' '---'
+      case $cover_case in
+        word) printf 'title: %s\n' "$cover_word" ;;
+        identifier) printf 'title: payment_service_4_architecture_v2_reference_2026\n' ;;
+        *) printf 'title: "%s"\n' "$cover_title" ;;
+      esac
+      printf '%s\n' 'subtitle: A long guide for teams that publish in several languages, with examples and known limits' 'author:'
+      author=1
+      while [ "$author" -le "$cover_authors" ]; do
+        # Long names must not reach the next author.
+        case $cover_case in
+          handle) printf '  - name: Person%s%s\n    affiliation: Institute%s\n' "$author" "$cover_handle" "$author" ;;
+          names) printf '  - name: Person%sPapadimitrakopoulos\n    affiliation: Institute%sWirtschaftswissenschaften\n' "$author" "$author" ;;
+          *) printf '  - name: Person%s\n    affiliation: Institute%s of Applied Studies\n' "$author" "$author" ;;
+        esac
+        author=$((author + 1))
+      done
+      printf '%s\n' 'date: 2026-01-01' 'md2pdf:' '  toc: false' \
+        "  page: {paper: ${cover_page%:*}, orientation: ${cover_page#*:}}" '---' '' 'BODY'
+    } > "$elements/cover.md"
+    for profile in general technical report academic; do
+      cover_name="$profile $cover_case cover with $cover_authors authors on $cover_page"
+      run_status "$cover_name conversion succeeds" 0 \
+        "$CLI" --profile "$profile" "$elements/cover.md" "$OUTPUT/cover.pdf"
+      pdftotext -f 1 -l 1 -bbox "$OUTPUT/cover.pdf" "$elements/cover.html"
+      # Lines are tighter than their boxes, so compare the middle of each word.
+      if awk -F'"' -v authors="$cover_authors" -v case_name="$cover_case" '
+        /<page / { width = $2; height = $4 }
+        /<word / {
+          word = $0; gsub(/.*">|<\/word>.*/, "", word)
+          words++
+          if ($2 < 0 || $4 < 0 || $6 > width || $8 > height) bad = 1
+          left[words] = $2; right[words] = $6
+          top[words] = $4 + 0.3 * ($8 - $4); bottom[words] = $8 - 0.3 * ($8 - $4)
+          for (i = 1; i < words; i++)
+            if (left[i] < $6 - 0.5 && right[i] > $2 + 0.5 &&
+                top[i] < bottom[words] && bottom[i] > top[words]) bad = 1
+          if (word ~ /Person[0-9]/) people++
+          if (word ~ /Institute[0-9]/) places++
+          if (word == "2026-01-01") date++
+          if (word ~ /^(Editorial|term|limits)$/) edges++
+          if (word ~ /BODY/) bad = 1
+        }
+        END {
+          exit !(!bad && people == authors && places == authors && date == 1 &&
+            edges == (case_name ~ /^(word|identifier)$/ ? 1 : 3))
+        }
+      ' "$elements/cover.html"; then
+        pass "$cover_name keeps every value readable"
+      else
+        fail "$cover_name keeps every value readable"
+      fi
+    done
+  done
 done
 
 # A capital-only title makes the visible ink symmetric around its center.
@@ -1666,7 +1776,11 @@ fi
     '  header: false' '  footer: false' '---' ''
   rhythm_word=0
   while [ "$rhythm_word" -lt 60 ]; do
-    printf 'rhythm '
+    case $((rhythm_word % 7)) in
+      0 | 3) printf 'rhythmically ' ;;
+      1 | 5) printf 'of ' ;;
+      *) printf 'rhythm ' ;;
+    esac
     rhythm_word=$((rhythm_word + 1))
   done
   printf '\n\nSecond paragraph.\n'
@@ -1681,11 +1795,42 @@ for profile in general technical report academic; do
       step = $4 - top; top = $4
     }
     />Second<\/word>/ { paragraph = step }
-    END { exit !(line > 0 && paragraph > line + 3) }
+    END { exit !(line > 0 && paragraph > line + 6) }
   ' "$elements/rhythm.html"; then
-    pass "$profile paragraphs are separated by more than their line spacing"
+    pass "$profile paragraphs are clearly separated"
   else
-    fail "$profile paragraphs are separated by more than their line spacing"
+    fail "$profile paragraphs are clearly separated"
+  fi
+  case $profile in
+    academic) side_margin=90 ;;
+    *) side_margin=70.86614173 ;;
+  esac
+  # A hyphen at the end of a justified line may hang a little into the margin.
+  if awk -F'"' -v margin="$side_margin" '
+    /<page / { width = $2 }
+    /<word / { if (left == "" || $2 < left) left = $2; if ($6 > right) right = $6 }
+    END { exit !(left > margin - 1 && left < margin + 1 && right < width - margin + 4) }
+  ' "$elements/rhythm.html"; then
+    pass "$profile text keeps its side margins"
+  else
+    fail "$profile text keeps its side margins"
+  fi
+  # Justified lines stretch their spaces; ragged lines keep the natural one, which
+  # the last line of the paragraph shows.
+  if awk -F'"' -v ragged="$([ "$profile" = technical ] && echo 1 || echo 0)" '
+    />Second<\/word>/ { exit }
+    /<word / {
+      if ($4 - top < 1 && top - $4 < 1) {
+        gap = $2 - right
+        if (gap > widest) widest = gap
+      }
+      top = $4; right = $6
+    }
+    END { stretched = widest > gap + 0.2; exit !(gap > 0 && stretched != ragged) }
+  ' "$elements/rhythm.html"; then
+    pass "$profile paragraphs use their alignment"
+  else
+    fail "$profile paragraphs use their alignment"
   fi
 done
 
@@ -1716,13 +1861,37 @@ if awk -F'"' '
 else
   fail "a quote follows its heading as closely as text plus its inset"
 fi
+run_status "academic block quote conversion succeeds" 0 \
+  "$CLI" --profile academic "$elements/quote.md" "$OUTPUT/quote-academic.pdf"
+for quote in quote quote-academic; do
+  pdffonts "$OUTPUT/$quote.pdf" > "$elements/$quote.fonts"
+  if awk 'NR > 2 { fonts++; if (tolower($1) ~ /italic|oblique/) bad = 1 }
+      END { exit bad || !fonts }' "$elements/$quote.fonts"; then
+    pass "$quote text is upright"
+  else
+    fail "$quote text is upright"
+  fi
+done
+pdftocairo -svg "$OUTPUT/quote-academic.pdf" "$elements/quote-academic.svg"
+assert_not_contains "academic block quotes have neither fill nor bar" \
+  '<path fill-rule=' "$elements/quote-academic.svg"
+pdftotext -bbox "$OUTPUT/quote-academic.pdf" "$elements/quote-academic.html"
+if awk -F'"' '
+  />Quoted<\/word>/ { quoted = $2 }
+  />Plain<\/word>/ { plain = $2 }
+  END { exit !(plain > 0 && quoted > plain + 9) }
+' "$elements/quote-academic.html"; then
+  pass "academic block quotes are indented"
+else
+  fail "academic block quotes are indented"
+fi
 
 {
   printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' \
     '  header: false' '  footer: false' '---' '' 'Sample prose.' '' \
-    '| Weight | Other |' '|:--|:--|' '| Weight | Sample |'
+    '| Weight | Other |' '|:--|:--|' '| Weight | Sample |' '| third | row |'
 } > "$elements/table.md"
-for profile in general:10.5 technical:10 report:10.5 academic:10.75; do
+for profile in general:11 technical:10.5 report:11 academic:11; do
   text_size=${profile#*:}
   profile=${profile%:*}
   run_status "$profile table typography conversion succeeds" 0 \
@@ -1739,6 +1908,29 @@ for profile in general:10.5 technical:10 report:10.5 academic:10.75; do
     pass "$profile table text is 9pt"
   else
     fail "$profile table text is 9pt"
+  fi
+  # The bold header word is the widest of its column, so it ends at the inset.
+  if awk -F'"' '
+    />Weight<\/word>/ && !right { right = $6 }
+    />Other<\/word>/ { left = $2 }
+    END { exit !(right > 0 && left - right > 9.5) }
+  ' "$elements/table.html"; then
+    pass "$profile table columns are clearly separated"
+  else
+    fail "$profile table columns are clearly separated"
+  fi
+  pdftocairo -svg "$OUTPUT/table-$profile.pdf" "$elements/table-$profile.svg"
+  # Only the header row may have a fill, and Academic has none: its black paths
+  # are the outer rules. No line may be vertical.
+  if awk -v profile="$profile" '
+    /^<path fill-rule=/ && !/fill="rgb\(0%/ { fills++; if (!/fill="rgb\(94\.1/) bad = 1 }
+    /stroke-width=/ { split(substr($0, index($0, " d=\"M ") + 6), point, " ")
+      lines++; if (point[4] - point[1] < 5) bad = 1 }
+    END { exit bad || !lines || (profile == "academic" ? fills > 0 : !fills) }
+  ' "$elements/table-$profile.svg"; then
+    pass "$profile table has horizontal lines and no fill in its body rows"
+  else
+    fail "$profile table has horizontal lines and no fill in its body rows"
   fi
 done
 # Typst embeds Libertinus Serif, so Academic always has a real bold face.
@@ -1857,10 +2049,13 @@ for profile in general technical report academic; do
   run_status "$profile secondary text conversion succeeds" 0 \
     "$CLI" --profile "$profile" "$elements/contrast.md" "$OUTPUT/contrast.pdf"
   pdftohtml -xml -hidden -i "$OUTPUT/contrast.pdf" "$elements/contrast" >/dev/null 2>&1
-  # The table header is the darkest fill behind secondary text; the page number
-  # is white over the accent color.
-  if awk "$contrast_functions"'
-    BEGIN { background = luminance("f0f4f8") }
+  # The table header is the darkest fill behind secondary text, except on the
+  # dark Academic cover; the page number is white over the accent color.
+  if awk -v profile="$profile" "$contrast_functions"'
+    /<page / {
+      dark = profile == "academic" && /number="1"/
+      background = luminance(dark ? "22344b" : "f0f4f8")
+    }
     /<fontspec / {
       match($0, /color="#[0-9a-fA-F]+"/)
       color = tolower(substr($0, RSTART + 8, 6))
@@ -1994,8 +2189,8 @@ for profile in technical report academic; do
   pdftotext -layout "$OUTPUT/unnumbered.pdf" - | sed 's/^ *//; s/  */ /g' \
     > "$elements/unnumbered.txt"
   if [ "$(grep -Ec '^Plain[1-6]$' "$elements/unnumbered.txt")" -eq 6 ] &&
-     grep -Fx '1. Counted' "$elements/unnumbered.txt" >/dev/null &&
-     grep -Fx '1.1. Nested' "$elements/unnumbered.txt" >/dev/null; then
+     grep -Fx '1 Counted' "$elements/unnumbered.txt" >/dev/null &&
+     grep -Fx '1.1 Nested' "$elements/unnumbered.txt" >/dev/null; then
     pass "$profile unnumbered headings print no number at any level"
   else
     fail "$profile unnumbered headings print no number at any level"
@@ -2109,6 +2304,46 @@ if awk -F'"' '
 else
   fail "every row of a multi-row table header is bold"
 fi
+# A rule is a stroked path, whose transform ends with the vertical position, or a
+# thin filled one, whose corners give its height.
+for table in table-academic header-rows; do
+  pdftocairo -svg "$OUTPUT/$table.pdf" - | awk '
+    /stroke-width=/ {
+      match($0, /stroke-width="[0-9.]+"/)
+      width = substr($0, RSTART + 14, RLENGTH - 15)
+      match($0, /matrix\([^)]*\)/)
+      count = split(substr($0, RSTART + 7, RLENGTH - 8), matrix, /, */)
+      print matrix[count], width
+    }
+    /^<path fill-rule=/ {
+      count = split(substr($0, index($0, " d=\"M ") + 6), point, " ")
+      low = high = point[2]
+      for (i = 5; i <= count && i <= 11; i += 3) {
+        if (point[i] < low) low = point[i]
+        if (point[i] > high) high = point[i]
+      }
+      printf "%s %.1f\n", low, high - low
+    }
+  ' | sort -n > "$elements/$table.rules"
+done
+if [ "$(awk '{ printf "%s ", $2 }' "$elements/table-academic.rules")" = "0.8 0.5 0.8 " ]; then
+  pass "academic tables have exactly three rules"
+else
+  fail "academic tables have exactly three rules"
+fi
+pdftotext -bbox "$OUTPUT/header-rows.pdf" "$elements/header-rows.html"
+if awk -F'"' '
+  FNR == NR { if (/>Weight<\/word>/) top[++words] = $4; next }
+  # The page header and footer have rules of the same width.
+  { split($0, field, " ")
+    if (field[2] == 0.5 && field[1] > top[1] && field[1] < top[3] + 20) {
+      rule = field[1]; rules++ } }
+  END { exit !(rules == 1 && rule > top[2] && rule < top[3] + 3) }
+' "$elements/header-rows.html" "$elements/header-rows.rules"; then
+  pass "the inner academic rule follows the last header row"
+else
+  fail "the inner academic rule follows the last header row"
+fi
 # An alert in a deep list is much narrower, and so taller, than on the full page.
 {
   printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' '---' ''
@@ -2139,6 +2374,81 @@ if awk -F'"' '
 else
   fail "deeply nested alerts keep all their text inside the page body"
 fi
+
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' \
+    '  header: false' '  footer: false' '---' '' 'Reference.[^1]' '' \
+    '| Key | Value |' '|:--|:--|' '| a | b |' '' ': Tablecap words' '' \
+    '![Imagecap words](mark.svg)' '' \
+    '> [!NOTE]' '> Alertbody words.' ''
+  printf '[^1]: NOTESTART'
+  note_word=0
+  # Too short to hyphenate, so every line starts with a whole word.
+  while [ "$note_word" -lt 120 ]; do
+    printf ' note'
+    note_word=$((note_word + 1))
+  done
+  printf '\n\n    NOTEAGAIN\n'
+} > "$elements/labels.md"
+cp "$SOURCE/assets/mark.svg" "$elements/"
+for profile in general technical report academic; do
+  run_status "$profile label conversion succeeds" 0 \
+    "$CLI" --profile "$profile" "$elements/labels.md" "$OUTPUT/labels.pdf"
+  pdftotext -bbox "$OUTPUT/labels.pdf" "$elements/labels.html"
+  pdftohtml -xml -hidden -i "$OUTPUT/labels.pdf" "$elements/labels" >/dev/null 2>&1
+  if grep -E '<b>Table[^<]*1: ?</b>' "$elements/labels.xml" >/dev/null &&
+     grep -E '<b>Figure[^<]*1: ?</b>' "$elements/labels.xml" >/dev/null &&
+     ! grep -E '<b>[^/]*(Table|Image)cap' "$elements/labels.xml" >/dev/null; then
+    pass "$profile caption labels are bold"
+  else
+    fail "$profile caption labels are bold"
+  fi
+  # The space inside the caption text is the reference for the one before it.
+  if awk -F'"' '
+    />1:<\/word>/ { label = $6 }
+    />(Table|Image)cap<\/word>/ { before = $2 - label; end = $6 }
+    />words<\/word>/ && end { space = $2 - end; captions++; end = 0
+      if (before < space * 0.7 || before > space * 1.4) bad = 1 }
+    END { exit bad || captions != 2 }
+  ' "$elements/labels.html"; then
+    pass "$profile caption labels are followed by one space"
+  else
+    fail "$profile caption labels are followed by one space"
+  fi
+  if awk -F'"' '
+    />Note<\/word>/ { label = $8 }
+    />Alertbody<\/word>/ { gap = $4 - label; found = 1 }
+    END { exit !(found && gap > 0 && gap < 6) }
+  ' "$elements/labels.html"; then
+    pass "$profile alert labels sit close to their text"
+  else
+    fail "$profile alert labels sit close to their text"
+  fi
+  if awk -F'"' '
+    function near(value) { return value - left < 0.5 && left - value < 0.5 }
+    />1<\/word>/ { number = $6 }
+    />NOTESTART<\/word>/ { left = $2; top = $4; gap = left - number }
+    />note<\/word>/ && $4 > top + 1 { top = $4; lines++; if (!near($2)) bad = 1 }
+    />NOTEAGAIN<\/word>/ { again = near($2) }
+    END { exit bad || !(number > 0 && gap > 2 && gap < 9 && lines && again) }
+  ' "$elements/labels.html"; then
+    pass "$profile footnotes hang from their number"
+  else
+    fail "$profile footnotes hang from their number"
+  fi
+  if awk -F'"' '
+    /#1">1 ?<\/a>/ { link[++links] = $2 }
+    /NOTESTART/ { note = $2 }
+    END {
+      for (i = 1; i <= links; i++) if (note - link[i] < 12 && link[i] - note < 12) back++
+      exit back != 1
+    }
+  ' "$elements/labels.xml"; then
+    pass "$profile footnote numbers link back to their reference"
+  else
+    fail "$profile footnote numbers link back to their reference"
+  fi
+done
 # --- End element rendering ---
 
 run_status "wide table conversion succeeds" 0 \
@@ -2174,7 +2484,7 @@ typst fonts > "$TMP_ROOT/typst-fonts.txt"
 for profile in general technical report academic; do
   case $profile in
     academic) body_font="Libertinus Serif" ;;
-    *) body_font=Inter ;;
+    *) body_font="Liberation Sans" ;;
   esac
   run_status "$profile missing preferred fonts use fallbacks" 0 \
     env PATH="$typst_proxy_bin:$PATH" MD2PDF_REAL_TYPST="$real_typst" \
