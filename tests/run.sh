@@ -733,9 +733,10 @@ done
 run_status "complex typed YAML succeeds" 0 \
   "$CLI" "$SOURCE/complex.md" "$OUTPUT/complex.pdf"
 pdftotext "$OUTPUT/complex.pdf" "$TMP_ROOT/complex.txt"
+tr '\n' ' ' < "$TMP_ROOT/complex.txt" > "$TMP_ROOT/complex.joined.txt"
 assert_contains "quoted title word survives" "Quoted" "$TMP_ROOT/complex.txt"
 # shellcheck disable=SC1003 # The expected text ends with a literal backslash.
-assert_contains "title backslash survives" 'with a \' "$TMP_ROOT/complex.txt"
+assert_contains "title backslash survives" 'with a \' "$TMP_ROOT/complex.joined.txt"
 assert_contains "title backslash word survives" "backslash" "$TMP_ROOT/complex.txt"
 assert_contains "structured author name survives" "Ada Lovelace" "$TMP_ROOT/complex.txt"
 assert_contains "structured affiliation list survives" \
@@ -1101,9 +1102,16 @@ pdftotext "$OUTPUT/multilingual.pdf" "$TMP_ROOT/multilingual.txt"
 pdffonts "$OUTPUT/multilingual.pdf" > "$TMP_ROOT/multilingual.fonts"
 assert_contains "Greek glyphs survive extraction" "Ελληνικά" "$TMP_ROOT/multilingual.txt"
 assert_contains "CJK glyphs survive extraction" "中文排版测试" "$TMP_ROOT/multilingual.txt"
-assert_contains "Arabic fallback font is embedded" "NotoNaskhArabic" "$TMP_ROOT/multilingual.fonts"
-assert_contains "CJK fallback font is embedded" "NotoSerifCJK" "$TMP_ROOT/multilingual.fonts"
+assert_contains "Arabic fallback font is embedded" "NotoSansArabic" "$TMP_ROOT/multilingual.fonts"
+assert_contains "CJK fallback font is embedded" "NotoSansCJK" "$TMP_ROOT/multilingual.fonts"
 assert_contains "Hebrew glyphs survive extraction" "עברית" "$TMP_ROOT/multilingual.txt"
+run_status "academic multilingual conversion succeeds" 0 \
+  "$CLI" --profile academic "$SOURCE/multilingual.md" "$OUTPUT/multilingual-academic.pdf"
+pdffonts "$OUTPUT/multilingual-academic.pdf" > "$TMP_ROOT/multilingual-academic.fonts"
+for serif_font in LibertinusSerif NotoNaskhArabic NotoSerifCJK; do
+  assert_contains "academic embeds its $serif_font serif" \
+    "$serif_font" "$TMP_ROOT/multilingual-academic.fonts"
+done
 
 no_write_source=$TMP_ROOT/no-source-writes
 mkdir -p "$no_write_source/assets"
@@ -1121,7 +1129,11 @@ if cmp "$TMP_ROOT/source.before" "$TMP_ROOT/source.after" >/dev/null 2>&1 && \
 else
   fail "conversion writes nothing into source directory"
 fi
-pdftotext "$OUTPUT/representative.pdf" "$TMP_ROOT/representative.txt"
+# Raw mode keeps hyphens at line ends, so joining lines restores the exact text
+# wherever the body font wraps it.
+pdftotext -raw "$OUTPUT/representative.pdf" - | awk '
+  { printf "%s%s", $0, /-$/ ? "" : " " }
+' > "$TMP_ROOT/representative.txt"
 assert_contains "inline code extraction is unchanged" \
   "path/to_value-name" "$TMP_ROOT/representative.txt"
 assert_contains "inline code retains surrounding word spacing" \
@@ -1707,7 +1719,7 @@ fi
     '  header: false' '  footer: false' '---' '' 'Sample prose.' '' \
     '| Weight | Other |' '|:--|:--|' '| Weight | Sample |'
 } > "$elements/table.md"
-for profile in general:11 technical:10 report:11 academic:10.75; do
+for profile in general:10.5 technical:10 report:10.5 academic:10.75; do
   text_size=${profile#*:}
   profile=${profile%:*}
   run_status "$profile table typography conversion succeeds" 0 \
@@ -1926,12 +1938,33 @@ run_status "successful Typst warnings remain visible" 0 \
 assert_contains "successful Typst diagnostic is preserved" \
   "warning: representative missing-glyph diagnostic" "$last_stderr"
 
-run_status "missing preferred font uses fallback with a visible warning" 0 \
-  env PATH="$typst_proxy_bin:$PATH" MD2PDF_REAL_TYPST="$real_typst" \
-    MD2PDF_TYPST_MODE=missing-font \
-    "$CLI" "$SOURCE/simple.md" "$OUTPUT/missing-preferred-font.pdf"
-assert_contains "missing preferred font diagnostic names the family" \
-  "preferred body font is unavailable: Libertinus Serif" "$last_stderr"
+typst fonts > "$TMP_ROOT/typst-fonts.txt"
+for profile in general technical report academic; do
+  case $profile in
+    academic) body_font="Libertinus Serif" ;;
+    *) body_font=Inter ;;
+  esac
+  run_status "$profile missing preferred fonts use fallbacks" 0 \
+    env PATH="$typst_proxy_bin:$PATH" MD2PDF_REAL_TYPST="$real_typst" \
+      MD2PDF_TYPST_MODE=missing-font \
+      "$CLI" --profile "$profile" "$SOURCE/simple.md" \
+        "$OUTPUT/missing-preferred-font.pdf"
+  missing_font_stderr=$last_stderr
+  assert_contains "$profile missing body font diagnostic names the family" \
+    "preferred body font is unavailable: $body_font;" "$missing_font_stderr"
+  assert_contains "$profile missing code font diagnostic names the family" \
+    "preferred mono font is unavailable: JetBrains Mono;" "$missing_font_stderr"
+
+  # The preferred families are optional on a host, so check embedding when present.
+  pdffonts "$OUTPUT/profile-$profile.pdf" > "$TMP_ROOT/profile-$profile.fonts"
+  for preferred_font in "$body_font" "JetBrains Mono"; do
+    if grep -Fx "$preferred_font" "$TMP_ROOT/typst-fonts.txt" >/dev/null 2>&1; then
+      assert_contains "$profile embeds $preferred_font" \
+        "+$(printf '%s' "$preferred_font" | tr -d ' ')" \
+        "$TMP_ROOT/profile-$profile.fonts"
+    fi
+  done
+done
 
 printf 'existing target\n' > "$OUTPUT/typst-failure.pdf"
 cp "$OUTPUT/typst-failure.pdf" "$TMP_ROOT/typst-failure.expected"

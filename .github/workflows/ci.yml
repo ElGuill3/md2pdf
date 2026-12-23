@@ -71,13 +71,13 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y poppler-utils fonts-noto-core fonts-noto-cjk fonts-noto-mono
+          sudo apt-get install -y poppler-utils fonts-inter fonts-jetbrains-mono fonts-noto-core fonts-noto-cjk fonts-noto-mono
 
       - name: Install macOS PDF and font dependencies
         if: runner.os == 'macOS'
         run: |
           brew install poppler
-          brew install --cask font-noto-sans font-noto-serif font-noto-serif-cjk-sc font-noto-naskh-arabic font-noto-serif-hebrew font-noto-sans-mono
+          brew install --cask font-inter font-jetbrains-mono font-noto-sans font-noto-sans-arabic font-noto-sans-cjk-sc font-noto-sans-hebrew font-noto-serif font-noto-serif-cjk-sc font-noto-naskh-arabic font-noto-serif-hebrew font-noto-sans-mono
 
       - name: Verify shell syntax with the platform sh
         run: |

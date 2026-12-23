@@ -1,9 +1,8 @@
-#import "shared.typ": profile, sans-fonts
+#import "shared.typ": profile
 
 // Dense technical typography prioritizes code, tables, and quick navigation.
 #let technical = profile(
   name: "technical",
-  body-fonts: sans-fonts,
   accent: rgb("#123d6a"),
   accent-light: rgb("#1672a6"),
   text-size: 10pt,

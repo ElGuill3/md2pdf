@@ -98,9 +98,9 @@ compatibility. Prefer the namespaced schema for new documents.
 | Profile | Cover | Contents | Section numbers | Distinguishing defaults |
 |---|---:|---:|---:|---|
 | `general` | Yes | Depth 3 | No | A4, balanced margins |
-| `technical` | Yes | Depth 4 | Yes | Compact margins and sans body |
+| `technical` | Yes | Depth 4 | Yes | Compact margins and dense type |
 | `report` | Yes | Depth 3 | Yes | Wider formal margins |
-| `academic` | Yes | No | Yes | Restrained margins and numbered equations |
+| `academic` | Yes | No | Yes | Restrained margins, serif body, and numbered equations |
 
 Any explicit layout value is applied after these defaults.
 

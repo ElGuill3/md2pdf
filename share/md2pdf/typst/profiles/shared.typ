@@ -8,6 +8,7 @@
 )
 
 #let sans-fonts = (
+  "Inter",
   "Noto Sans",
   "Noto Sans CJK SC",
   "Noto Sans Arabic",
@@ -16,7 +17,7 @@
 )
 
 #let mono-fonts = (
-  "IosevkaTerm NF",
+  "JetBrains Mono",
   "Noto Sans Mono",
   "Noto Sans Mono CJK SC",
   "DejaVu Sans Mono",
@@ -24,12 +25,12 @@
 
 #let profile(
   name: "general",
-  body-fonts: serif-fonts,
+  body-fonts: sans-fonts,
   accent: rgb("#1a3c6e"),
   accent-light: rgb("#2563a8"),
   accent-gold: rgb("#c2a24a"),
-  text-size: 11pt,
-  code-size: 9pt,
+  text-size: 10.5pt,
+  code-size: 8.5pt,
   table-size: 9pt,
   table-inset: (x: 4pt, y: 5pt),
   paragraph-leading: 0.75em,

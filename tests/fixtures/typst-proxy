@@ -8,7 +8,10 @@ mode=${MD2PDF_TYPST_MODE:-passthrough}
 if [ "${1:-}" = fonts ]; then
   if [ "$mode" = missing-font ]; then
     "$real_typst" fonts | while IFS= read -r font || [ -n "$font" ]; do
-      [ "$font" = "Libertinus Serif" ] || printf '%s\n' "$font"
+      case $font in
+        Inter|"JetBrains Mono"|"Libertinus Serif") ;;
+        *) printf '%s\n' "$font" ;;
+      esac
     done
     exit
   fi

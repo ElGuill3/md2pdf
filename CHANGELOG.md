@@ -15,6 +15,9 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- General, technical, and report documents use Inter, with Noto Sans as the first
+  fallback; code uses JetBrains Mono. Academic keeps Libertinus Serif. Hosts
+  without the new fonts get a warning and the fallback.
 - Code blocks use a light background, a thin border, and syntax colors that keep
   at least 4.5:1 contrast.
 - Tables and alerts that fit on one page are no longer split across pages.

@@ -525,13 +525,13 @@ local function write_config(config)
   handle:write(contents)
   handle:close()
 
-  local preferred_body = config.profile == "technical" and
-    "Noto Sans" or "Libertinus Serif"
+  local preferred_body = config.profile == "academic" and
+    "Libertinus Serif" or "Inter"
   local fonts, font_message = io.open(stage_dir .. "/preferred-fonts.txt", "wb")
   if not fonts then
     abort("cannot write preferred font policy: " .. tostring(font_message))
   end
-  fonts:write("body|", preferred_body, "\nmono|IosevkaTerm NF\n")
+  fonts:write("body|", preferred_body, "\nmono|JetBrains Mono\n")
   fonts:close()
 end
 
