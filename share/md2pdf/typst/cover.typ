@@ -120,15 +120,16 @@
 #let soft-ink = rgb("#465260")
 
 // The largest version of `make` that fits the room, as a factor of its size.
-// `words` gives the width of the longest word, which must not be cut.
-#let fit(width, height, make, words: _ => 0pt) = {
+// `words` gives the width of the longest word, which must not be cut, and
+// `stuck` tells whether a word is too wide and has no place to be cut.
+#let fit(width, height, make, words: _ => 0pt, stuck: _ => false) = {
   let sizes = range(0, 38).map(step => 1 - step * 0.02)
   let fits(body) = measure(body, width: width).height <= height
   let whole = sizes.find(factor => factor >= 0.5 and words(factor) <= width and fits(make(factor)))
   if whole != none { return make(whole) }
   // A word that would need tiny type is hyphenated instead.
   let cut(factor) = text(hyphenate: true, make(factor))
-  let factor = sizes.find(factor => fits(cut(factor)))
+  let factor = sizes.find(factor => not stuck(factor) and fits(cut(factor)))
   cut(if factor == none { sizes.last() } else { factor })
 }
 
@@ -154,7 +155,14 @@
   let longest(factor) = calc.max(0pt, ..words.map(word => {
     measure(text(size: z(size * factor), weight: weight, word)).width
   }))
-  fit(width, height, words: longest, factor => {
+  // An identifier such as `long_name_2` has no hyphenation points.
+  let stuck(factor) = words.any(word => {
+    let body = text(size: z(size * factor), weight: weight, word)
+    let line = measure(body)
+    let cut = measure(text(hyphenate: true, body), width: width)
+    line.width > width and cut.height < line.height * 1.5
+  })
+  fit(width, height, words: longest, stuck: stuck, factor => {
     let second = calc.min(1, factor * 1.5)
     if titled { wrap(balanced(width, longest(factor), title(factor))) }
     if config.subtitle != "" {

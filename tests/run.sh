@@ -1672,7 +1672,7 @@ fi
 # Crowded covers: all metadata stays on the first page, apart from each other.
 cover_title='Editorial design for multilingual document systems: criteria for layout, legibility, and maintenance over the long term'
 cover_word=Electroencephalographicallyinterdisciplinaryoverspecialization
-for cover_case in long:4 crowd:20 word:1 names:2 names:3 names:5 names:6; do
+for cover_case in long:4 crowd:20 word:1 identifier:1 names:2 names:3 names:5 names:6; do
   cover_authors=${cover_case#*:}
   cover_case=${cover_case%:*}
   for cover_page in a4:portrait a5:landscape legal:portrait; do
@@ -1680,6 +1680,7 @@ for cover_case in long:4 crowd:20 word:1 names:2 names:3 names:5 names:6; do
       printf '%s\n' '---'
       case $cover_case in
         word) printf 'title: %s\n' "$cover_word" ;;
+        identifier) printf 'title: payment_service_4_architecture_v2_reference_2026\n' ;;
         *) printf 'title: "%s"\n' "$cover_title" ;;
       esac
       printf '%s\n' 'subtitle: A long guide for teams that publish in several languages, with examples and known limits' 'author:'
@@ -1720,7 +1721,7 @@ for cover_case in long:4 crowd:20 word:1 names:2 names:3 names:5 names:6; do
         }
         END {
           exit !(!bad && people == authors && places == authors && date == 1 &&
-            edges == (case_name == "word" ? 1 : 3))
+            edges == (case_name ~ /^(word|identifier)$/ ? 1 : 3))
         }
       ' "$elements/cover.html"; then
         pass "$cover_name keeps every value readable"
