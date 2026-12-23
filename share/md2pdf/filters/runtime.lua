@@ -1039,6 +1039,17 @@ end
 local function task_state(item)
   local first = item[1]
   if not first or (first.t ~= "Plain" and first.t ~= "Para") then return nil end
+  -- Pandoc 3.8 leaves the brackets of a task without text; newer versions do not.
+  local text = ""
+  for _, inline in ipairs(first.content) do
+    text = text .. (inline.t == "Str" and inline.text or
+      inline.t == "Space" and " " or "?")
+  end
+  if text == "[ ]" then
+    first.content = pandoc.Inlines({ pandoc.Str("☐") })
+  elseif text == "[x]" or text == "[X]" then
+    first.content = pandoc.Inlines({ pandoc.Str("☒") })
+  end
   local box, space = first.content[1], first.content[2]
   -- An empty task holds only its box.
   if not box or box.t ~= "Str" or (space and space.t ~= "Space") then

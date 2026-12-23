@@ -2030,12 +2030,12 @@ assert_contains "typed arrows keep their characters" \
   "Prose a -> b => c <- d --> e <-> f." "$elements/arrows.txt"
 
 printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' \
-  '  header: false' '  footer: false' '---' '' '- [ ]' '- [x]' '- [ ] Named' \
+  '  header: false' '  footer: false' '---' '' '- [ ]' '- [x]' '- [ ] Named' '- `[ ]`' \
   > "$elements/empty-task.md"
 run_status "empty task conversion succeeds" 0 \
   "$CLI" "$elements/empty-task.md" "$OUTPUT/empty-task.pdf"
 if [ "$(pdftotext -layout "$OUTPUT/empty-task.pdf" - | tr -d '\f' |
-    tr -s ' \n' '  ' | sed 's/^ *//; s/ *$//')" = '☐ ☒ ☐ Named' ]; then
+    tr -s ' \n' '  ' | sed 's/^ *//; s/ *$//')" = '☐ ☒ ☐ Named • [ ]' ]; then
   pass "empty task items show only their checkbox"
 else
   fail "empty task items show only their checkbox"
