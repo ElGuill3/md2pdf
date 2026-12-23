@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-23
+
 ### Added
 
 - `tests/lint.sh` checks shell syntax, executable modes, ShellCheck findings,
@@ -53,6 +55,8 @@ All notable changes to this project are documented here.
   `main`, tag, and manual run completes.
 - CI jobs have time limits, actions are pinned to full commit SHAs, and
   `tests/lint.sh` rejects unpinned actions.
+- Product identity now reports `0.4.0`, and the installer safely upgrades
+  matching managed `0.3.0`, `0.2.0`, and `0.1.0` installations.
 
 ### Fixed
 
