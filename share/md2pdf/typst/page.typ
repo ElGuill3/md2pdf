@@ -1,3 +1,5 @@
+#import "theme.typ": literal-arrows
+
 #let is-spanish(lang) = {
   let normalized = lower(lang)
   normalized == "es" or normalized.starts-with("es-")
@@ -34,8 +36,9 @@
   let unit = calc.max(page-width / 8, page-height / 13) * 1.0005
   let width = 8 * unit
   let height = 13 * unit
-  let grid-stroke = 0.45pt + theme.colors.gray-light
-  let curve-stroke = 0.7pt + theme.colors.gray-light
+  let tint = theme.colors.gray-light.lighten(55%)
+  let grid-stroke = 0.45pt + tint
+  let curve-stroke = 0.7pt + tint
   let geometry = box(width: width, height: height, {
     place(dx: 0pt, dy: 5 * unit, rect(width: 8 * unit, height: 8 * unit, fill: none, stroke: grid-stroke))
     place(dx: 0pt, dy: 0pt, rect(width: 5 * unit, height: 5 * unit, fill: none, stroke: grid-stroke))
@@ -65,12 +68,23 @@
 #let cover-metadata(config, theme, title-supplied, options) = layout(size => {
   let present = title-supplied and config.title != ""
   let title = text(size: options.title-size, weight: "bold", fill: theme.colors.accent, config.title)
+  // Titles wrap between words; only a word wider than the page may hyphenate.
+  let longest-word = calc.max(0pt, ..config.title.split().map(word => {
+    measure(text(size: options.title-size, weight: "bold", word)).width
+  }))
   let normal = size.width * options.normal-width
   let wide = size.width * options.wide-width
   let compact = size.width * options.compact-width
   let normal-height = if present { measure(title, width: normal).height } else { 0pt }
   let wide-height = if present { measure(title, width: wide).height } else { 0pt }
-  let width = if not present or normal-height <= options.normal-limit { normal } else if wide-height <= options.wide-limit { wide } else { compact }
+  let width = if not present or (normal-height <= options.normal-limit and longest-word <= normal) {
+    normal
+  } else if wide-height <= options.wide-limit and longest-word <= wide {
+    wide
+  } else {
+    compact
+  }
+  if longest-word > width { title = text(hyphenate: true, title) }
   let metadata = block(width: width, breakable: false, {
     if present { title }
     if config.subtitle != "" {
@@ -96,10 +110,14 @@
   if options.position == "left" { align(left, metadata) } else if options.position == "right" { align(right, metadata) } else { align(center, metadata) }
 })
 
+// Fixed gap between running text and its rule, independent of paragraph spacing.
+#let furniture-gap = 3pt
+
 #let running-header(config, theme) = context {
   let page-number = counter(page).get().first()
   if config.header.enabled and (not config.cover or page-number > 1) {
-    let headings = query(heading.where(level: 1))
+    let contents-end = query(<md2pdf-contents-end>).map(it => it.location().page()).at(0, default: 0)
+    let headings = query(heading.where(level: 1)).filter(it => it.location().page() > contents-end)
     let current = headings.filter(it => it.location().page() == page-number)
     let earlier = headings.filter(it => it.location().page() < page-number)
     let chapter = if current.len() > 0 {
@@ -110,10 +128,16 @@
       config.title
     }
     let label = if config.header.text != "" { config.header.text } else { chapter }
+    // A chapter handled its own arrows and may hold code, which keeps its ligatures.
+    if type(label) == str { label = literal-arrows(label) }
     set text(size: 9pt, fill: theme.colors.gray-mid)
-    align(left, text(label))
-    v(-0.6em)
-    line(length: 100%, stroke: 0.5pt + theme.colors.gray-light)
+    set par(leading: 0.5em, justify: false)
+    stack(
+      dir: ttb,
+      spacing: furniture-gap,
+      text(bottom-edge: "descender", label),
+      line(length: 100%, stroke: 0.5pt + theme.colors.gray-light),
+    )
   }
 }
 
@@ -122,12 +146,14 @@
   if config.footer.enabled and (not config.cover or page-number > 1) {
     let label = if config.footer.text != "" { config.footer.text } else { config.title }
     set text(size: 9pt, fill: theme.colors.gray-mid)
-    line(length: 100%, stroke: 0.5pt + theme.colors.gray-light)
-    v(-0.6em)
-    grid(
-      columns: (auto, 1fr),
-      align(
-        left,
+    set par(leading: 0.5em, justify: false)
+    stack(
+      dir: ttb,
+      spacing: furniture-gap + 1pt,
+      line(length: 100%, stroke: 0.5pt + theme.colors.gray-light),
+      grid(
+        columns: (auto, 1fr),
+        align: (left + horizon, right + horizon),
         if config.footer.numbering {
           box(
             fill: theme.colors.accent,
@@ -141,8 +167,8 @@
             ),
           )
         },
+        literal-arrows(label),
       ),
-      align(right, text(label)),
     )
   }
 }
@@ -158,7 +184,13 @@
   v(options.top-spacing)
   v(5 * options.signature-cap)
   v(options.metadata-spacing)
-  cover-metadata(config, theme, title-supplied, options)
+  {
+    // Set outside `layout`, so its measurements use the same rules as the render.
+    set par(justify: false)
+    set text(hyphenate: false)
+    show: literal-arrows
+    cover-metadata(config, theme, title-supplied, options)
+  }
   v(1fr)
   pagebreak()
 }
@@ -169,12 +201,16 @@
     v(0.4em)
     strong(it)
   }
-  outline(
-    title: text(size: 16pt, weight: "bold", fill: theme.colors.accent, contents-label),
-    indent: auto,
-    depth: config.toc.depth,
-  )
-  pagebreak()
+  // The outline title already names this page; only explicit header text stays.
+  let header = if config.header.text == "" { none } else { running-header(config, theme) }
+  page(header: header, {
+    outline(
+      title: text(size: 16pt, weight: "bold", fill: theme.colors.accent, contents-label),
+      indent: auto,
+      depth: config.toc.depth,
+    )
+    [#metadata(none) <md2pdf-contents-end>]
+  })
 }
 
 #let page-layout(config, theme, body, title-supplied: false) = {

@@ -733,9 +733,10 @@ done
 run_status "complex typed YAML succeeds" 0 \
   "$CLI" "$SOURCE/complex.md" "$OUTPUT/complex.pdf"
 pdftotext "$OUTPUT/complex.pdf" "$TMP_ROOT/complex.txt"
+tr '\n' ' ' < "$TMP_ROOT/complex.txt" > "$TMP_ROOT/complex.joined.txt"
 assert_contains "quoted title word survives" "Quoted" "$TMP_ROOT/complex.txt"
 # shellcheck disable=SC1003 # The expected text ends with a literal backslash.
-assert_contains "title backslash survives" 'with a \' "$TMP_ROOT/complex.txt"
+assert_contains "title backslash survives" 'with a \' "$TMP_ROOT/complex.joined.txt"
 assert_contains "title backslash word survives" "backslash" "$TMP_ROOT/complex.txt"
 assert_contains "structured author name survives" "Ada Lovelace" "$TMP_ROOT/complex.txt"
 assert_contains "structured affiliation list survives" \
@@ -1101,9 +1102,16 @@ pdftotext "$OUTPUT/multilingual.pdf" "$TMP_ROOT/multilingual.txt"
 pdffonts "$OUTPUT/multilingual.pdf" > "$TMP_ROOT/multilingual.fonts"
 assert_contains "Greek glyphs survive extraction" "Ελληνικά" "$TMP_ROOT/multilingual.txt"
 assert_contains "CJK glyphs survive extraction" "中文排版测试" "$TMP_ROOT/multilingual.txt"
-assert_contains "Arabic fallback font is embedded" "NotoNaskhArabic" "$TMP_ROOT/multilingual.fonts"
-assert_contains "CJK fallback font is embedded" "NotoSerifCJK" "$TMP_ROOT/multilingual.fonts"
+assert_contains "Arabic fallback font is embedded" "NotoSansArabic" "$TMP_ROOT/multilingual.fonts"
+assert_contains "CJK fallback font is embedded" "NotoSansCJK" "$TMP_ROOT/multilingual.fonts"
 assert_contains "Hebrew glyphs survive extraction" "עברית" "$TMP_ROOT/multilingual.txt"
+run_status "academic multilingual conversion succeeds" 0 \
+  "$CLI" --profile academic "$SOURCE/multilingual.md" "$OUTPUT/multilingual-academic.pdf"
+pdffonts "$OUTPUT/multilingual-academic.pdf" > "$TMP_ROOT/multilingual-academic.fonts"
+for serif_font in LibertinusSerif NotoNaskhArabic NotoSerifCJK; do
+  assert_contains "academic embeds its $serif_font serif" \
+    "$serif_font" "$TMP_ROOT/multilingual-academic.fonts"
+done
 
 no_write_source=$TMP_ROOT/no-source-writes
 mkdir -p "$no_write_source/assets"
@@ -1121,7 +1129,11 @@ if cmp "$TMP_ROOT/source.before" "$TMP_ROOT/source.after" >/dev/null 2>&1 && \
 else
   fail "conversion writes nothing into source directory"
 fi
-pdftotext "$OUTPUT/representative.pdf" "$TMP_ROOT/representative.txt"
+# Raw mode keeps hyphens at line ends, so joining lines restores the exact text
+# wherever the body font wraps it.
+pdftotext -raw "$OUTPUT/representative.pdf" - | awk '
+  { printf "%s%s", $0, /-$/ ? "" : " " }
+' > "$TMP_ROOT/representative.txt"
 assert_contains "inline code extraction is unchanged" \
   "path/to_value-name" "$TMP_ROOT/representative.txt"
 assert_contains "inline code retains surrounding word spacing" \
@@ -1339,6 +1351,796 @@ assert_not_contains "cover omits running footer" "RUNNING FOOTER" "$TMP_ROOT/lon
 assert_contains "body includes running header" "RUNNING HEADER" "$TMP_ROOT/long-page-2.txt"
 assert_contains "body includes running footer" "RUNNING FOOTER" "$TMP_ROOT/long-page-2.txt"
 
+# --- Element rendering ---
+elements=$TMP_ROOT/elements
+mkdir -p "$elements"
+
+# Awk helpers for the WCAG contrast of a dark hexadecimal color.
+contrast_functions='
+  function channel(pair, value) {
+    value = (16 * (index("0123456789abcdef", substr(pair, 1, 1)) - 1) + \
+      index("0123456789abcdef", substr(pair, 2, 1)) - 1) / 255
+    return value <= 0.03928 ? value / 12.92 : exp(2.4 * log((value + 0.055) / 1.055))
+  }
+  function luminance(hex) {
+    return 0.2126 * channel(substr(hex, 1, 2)) + \
+      0.7152 * channel(substr(hex, 3, 2)) + 0.0722 * channel(substr(hex, 5, 2))
+  }
+  function contrast(background, hex) {
+    return (background + 0.05) / (luminance(hex) + 0.05)
+  }
+'
+
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' \
+    '  header: false' '  footer: false' '---' '' 'Before' '' '---' '' 'After'
+} > "$elements/rule.md"
+run_status "horizontal rule conversion succeeds" 0 \
+  "$CLI" "$elements/rule.md" "$OUTPUT/rule.pdf"
+pdftocairo -svg "$OUTPUT/rule.pdf" "$elements/rule.svg"
+assert_contains "horizontal rule renders the gold ornament" \
+  'fill="rgb(76.0' "$elements/rule.svg"
+
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' \
+    '  header: false' '  footer: false' '---' '' '```python' \
+    '# comment' 'def compute(amount: float, rate: float = 0.21) -> float:' \
+    '    if amount < 0:' '        raise ValueError("invalid")' \
+    '    return round(amount * (1 + rate), 2)' '```' '' '```' 'plain block' '```'
+} > "$elements/code.md"
+run_status "highlighted code conversion succeeds" 0 \
+  "$CLI" "$elements/code.md" "$OUTPUT/code.pdf"
+pdftocairo -svg "$OUTPUT/code.pdf" "$elements/code.svg"
+assert_contains "code blocks use the light background" \
+  'fill="rgb(96.47' "$elements/code.svg"
+pdftotext "$OUTPUT/code.pdf" "$elements/code.txt"
+assert_contains "code block shows its language" "python" "$elements/code.txt"
+pdftohtml -xml -hidden -i "$OUTPUT/code.pdf" "$elements/code" >/dev/null 2>&1
+if awk "$contrast_functions"'
+  BEGIN { background = luminance("f6f8fa") }
+  /<fontspec / {
+    match($0, /color="#[0-9a-fA-F]+"/)
+    color = tolower(substr($0, RSTART + 8, 6))
+    if (!(color in seen)) { seen[color] = 1; colors++ }
+    if (contrast(background, color) < 4.5) {
+      print "low contrast: #" color > "/dev/stderr"; bad = 1
+    }
+  }
+  END { exit bad || colors < 5 }
+' "$elements/code.xml"; then
+  pass "every code token keeps 4.5:1 contrast on the code background"
+else
+  fail "every code token keeps 4.5:1 contrast on the code background"
+fi
+
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' '---' ''
+  alert=10
+  while [ "$alert" -lt 70 ]; do
+    printf '> [!WARNING]\n> ALERTBODY%s' "$alert"
+    alert_words=$((alert % 7 * 9))
+    while [ "$alert_words" -gt 0 ]; do
+      printf ' filler'
+      alert_words=$((alert_words - 1))
+    done
+    printf '\n\n'
+    alert=$((alert + 1))
+  done
+} > "$elements/alert-flow.md"
+for profile in general technical; do
+  run_status "$profile alert flow conversion succeeds" 0 \
+    "$CLI" --profile "$profile" "$elements/alert-flow.md" "$OUTPUT/alert-$profile.pdf"
+  pdftotext "$OUTPUT/alert-$profile.pdf" "$elements/alert-$profile.txt"
+  if awk '
+    BEGIN { RS = "\f" }
+    { labels = gsub(/Warning/, ""); bodies = gsub(/ALERTBODY/, "")
+      total += bodies; if (labels != bodies) bad = 1 }
+    END { exit bad || total != 60 || NR < 3 }
+  ' "$elements/alert-$profile.txt"; then
+    pass "$profile alert labels stay on the page of their body"
+  else
+    fail "$profile alert labels stay on the page of their body"
+  fi
+done
+
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' '---' ''
+  table=10
+  while [ "$table" -lt 40 ]; do
+    printf '| Head%s | Value |\n|:--|:--|\n| FIRST%s | a |\n| mid | b |\n| LAST%s | c |\n\n' \
+      "$table" "$table" "$table"
+    [ $((table % 3)) -ne 0 ] || printf 'Spacer paragraph.\n\n'
+    table=$((table + 1))
+  done
+} > "$elements/table-flow.md"
+run_status "short table flow conversion succeeds" 0 \
+  "$CLI" "$elements/table-flow.md" "$OUTPUT/table-flow.pdf"
+pdftotext "$OUTPUT/table-flow.pdf" "$elements/table-flow.txt"
+if awk '
+  BEGIN { RS = "\f" }
+  { for (id = 10; id < 40; id++) {
+      first = index($0, "FIRST" id) > 0; last = index($0, "LAST" id) > 0
+      if (first != last) bad = 1
+      total += first } }
+  END { exit bad || total != 30 || NR < 3 }
+' "$elements/table-flow.txt"; then
+  pass "tables that fit on a page are not split"
+else
+  fail "tables that fit on a page are not split"
+fi
+
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' \
+    '  header: false' '  footer: false' '---' ''
+  section=10
+  while [ "$section" -lt 50 ]; do
+    case $((section % 4)) in
+      0) marks='#' ;;
+      1) marks='##' ;;
+      2) marks='###' ;;
+      3) marks='####' ;;
+    esac
+    printf '%s HEAD%s\n\n' "$marks" "$section"
+    printf '| FIRST%s | Value |\n|:--|:--|\n| mid | b |\n| end | c |\n\n' "$section"
+    section=$((section + 1))
+  done
+} > "$elements/heading-flow.md"
+for profile in general technical report academic; do
+  run_status "$profile heading flow conversion succeeds" 0 \
+    "$CLI" --profile "$profile" "$elements/heading-flow.md" "$OUTPUT/heading-flow.pdf"
+  pdftotext "$OUTPUT/heading-flow.pdf" "$elements/heading-flow.txt"
+  if awk '
+    BEGIN { RS = "\f" }
+    { page = toupper($0)
+      for (id = 10; id < 50; id++) {
+        heading = index(page, "HEAD" id) > 0; content = index(page, "FIRST" id) > 0
+        if (heading != content) bad = 1
+        total += heading } }
+    END { exit bad || total != 40 || NR < 3 }
+  ' "$elements/heading-flow.txt"; then
+    pass "$profile headings stay on the page of their content"
+  else
+    fail "$profile headings stay on the page of their content"
+  fi
+done
+
+{
+  printf '%s\n' '---' 'title: Informe de arquitectura del servicio de pagos' \
+    'author:' '  - name: Ada Ejemplo' '    affiliation: Grupo de Sistemas' \
+    'lang: es' 'md2pdf:' '  toc: true' '---' '' 'Preámbulo.' '' \
+    '## Jerarquía y paginación' '' 'Texto.'
+} > "$elements/front.md"
+for profile in general technical report academic; do
+  front_pdf=$OUTPUT/front-$profile.pdf
+  run_status "$profile front matter conversion succeeds" 0 \
+    "$CLI" --profile "$profile" "$elements/front.md" "$front_pdf"
+  pdftotext -f 1 -l 1 -bbox "$front_pdf" "$elements/front-cover.html"
+  if awk -F'"' '
+    /<word / { word = $0; gsub(/.*">|<\/word>.*/, "", word)
+      if (index("Informe de arquitectura del servicio de pagos", word) && words < 7) {
+        words++
+        if (previous_top != "" && $4 - previous_top < 1 && previous_top - $4 < 1) {
+          gap = $2 - previous_right
+          if (low == "" || gap < low) low = gap
+          if (gap > high) high = gap
+        }
+        previous_top = $4; previous_right = $6
+      }
+    }
+    END { exit words != 7 || high > low * 1.5 }
+  ' "$elements/front-cover.html"; then
+    pass "$profile cover title is neither hyphenated nor justified"
+  else
+    fail "$profile cover title is neither hyphenated nor justified"
+  fi
+  pdftocairo -svg -f 1 -l 1 "$front_pdf" "$elements/front-cover.svg"
+  assert_not_contains "$profile cover geometry is fainter than furniture rules" \
+    'stroke="rgb(78.4' "$elements/front-cover.svg"
+  pdftotext -f 2 -l 2 "$front_pdf" "$elements/front-contents.txt"
+  if [ "$(grep -c 'Índice' "$elements/front-contents.txt")" -eq 1 ]; then
+    pass "$profile contents page shows its title once"
+  else
+    fail "$profile contents page shows its title once"
+  fi
+  assert_contains "$profile contents page keeps its footer" \
+    "Informe de arquitectura" "$elements/front-contents.txt"
+  pdftotext -f 3 -l 3 "$front_pdf" "$elements/front-body.txt"
+  assert_not_contains "$profile body header never names the contents page" \
+    "Índice" "$elements/front-body.txt"
+  pdftotext -f 3 -l 3 -bbox "$front_pdf" "$elements/front-body.html"
+  pdftocairo -svg -f 3 -l 3 "$front_pdf" "$elements/front-body.svg"
+  if awk -F'"' '
+    FNR == NR {
+      if (/<word / && text_top == "") text_top = $4
+      if (/<word / && $4 - text_top < 1 && $8 > text_bottom) text_bottom = $8
+      next
+    }
+    /stroke-width="0.5"/ && !rule {
+      match($0, /matrix\([^)]*\)/)
+      count = split(substr($0, RSTART + 7, RLENGTH - 8), matrix, /, */)
+      rule = matrix[count]
+    }
+    END { exit !(text_bottom > 0 && rule >= text_bottom) }
+  ' "$elements/front-body.html" "$elements/front-body.svg"; then
+    pass "$profile header rule clears the header text"
+  else
+    fail "$profile header rule clears the header text"
+  fi
+done
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' \
+    '  header: false' '  footer: false' '  section-numbering: false' '---' ''
+  for level in 1 2 3 4 5 6; do
+    printf 'Before%s words.\n\n' "$level"
+    printf '######' | cut -c "1-$level" | tr -d '\n'
+    printf ' Rank\n\nAfter%s words.\n\n' "$level"
+  done
+} > "$elements/hierarchy.md"
+for profile in general technical report academic; do
+  run_status "$profile heading hierarchy conversion succeeds" 0 \
+    "$CLI" --profile "$profile" "$elements/hierarchy.md" "$OUTPUT/hierarchy.pdf"
+  pdftotext -bbox "$OUTPUT/hierarchy.pdf" "$elements/hierarchy.html"
+  if awk -F'"' '
+    />Rank<\/word>/ { level++; height[level] = $8 - $4; ratio[level] = ($6 - $2) / height[level] }
+    END {
+      if (level != 6) exit 1
+      for (i = 2; i <= 4; i++) if (height[i] >= height[i - 1]) bad = 1
+      if (height[5] > height[4] + 0.01 || height[6] > height[5] + 0.01) bad = 1
+      for (i = 2; i <= 6; i++) {
+        change = ratio[i] / ratio[1]
+        if (change < 0.98 || change > 1.02) bad = 1
+      }
+      exit bad
+    }
+  ' "$elements/hierarchy.html"; then
+    pass "$profile heading sizes descend without uppercase or tracking"
+  else
+    fail "$profile heading sizes descend without uppercase or tracking"
+  fi
+  if awk -F'"' '
+    />Before[1-6]<\/word>/ { before = $8 }
+    />Rank<\/word>/ { above = $4 - before; bottom = $8; levels++ }
+    />After[1-6]<\/word>/ { if (above < 1.4 * ($4 - bottom)) bad = 1 }
+    END { exit bad || levels != 6 }
+  ' "$elements/hierarchy.html"; then
+    pass "$profile headings sit closer to the text they introduce"
+  else
+    fail "$profile headings sit closer to the text they introduce"
+  fi
+  pdftohtml -xml -hidden -i "$OUTPUT/hierarchy.pdf" "$elements/hierarchy" >/dev/null 2>&1
+  if awk '
+    /<fontspec / {
+      match($0, /id="[0-9]+"/); id = substr($0, RSTART + 4, RLENGTH - 5)
+      match($0, /color="[^"]+"/); color[id] = substr($0, RSTART + 7, RLENGTH - 8)
+    }
+    /<text .*Rank/ {
+      match($0, /font="[0-9]+"/); shown[++level] = color[substr($0, RSTART + 6, RLENGTH - 7)]
+    }
+    END { exit !(level == 6 && shown[4] != "" && shown[5] == shown[4] && shown[6] == shown[4]) }
+  ' "$elements/hierarchy.xml"; then
+    pass "$profile deepest headings share the level-four color"
+  else
+    fail "$profile deepest headings share the level-four color"
+  fi
+done
+
+# A capital-only title makes the visible ink symmetric around its center.
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' \
+    '  header: false' '  footer: false' '  section-numbering: false' '---' '' '# HHHH'
+} > "$elements/band.md"
+run_status "report title band conversion succeeds" 0 \
+  "$CLI" --profile report "$elements/band.md" "$OUTPUT/band.pdf"
+pdftoppm -r 144 -gray "$OUTPUT/band.pdf" "$elements/band"
+if od -An -v -tu1 "$elements"/band-*.pgm | awk '
+  { for (field = 1; field <= NF; field++) byte[++count] = $field }
+  END {
+    # Header: "P5\nWIDTH HEIGHT\n255\n".
+    for (i = 4; byte[i] != 32; i++) width = width * 10 + byte[i] - 48
+    for (i++; byte[i] != 10; i++) height = height * 10 + byte[i] - 48
+    start = i + 5
+    # At 144 dpi the 70.87pt page margins take 142 pixels; scanning from 90pt
+    # skips the decorative bar at the left of the band.
+    margin = 142; text_start = 180
+    for (row = 0; row < height; row++) {
+      band = ink = 0
+      for (column = text_start; column < width - margin; column++) {
+        value = byte[start + row * width + column]
+        if (value < 255) band = 1
+        if (value < 128) ink = 1
+      }
+      if (band) { if (!band_top) band_top = row; band_bottom = row }
+      if (ink) { if (!ink_top) ink_top = row; ink_bottom = row }
+    }
+    offset = (ink_top - band_top) - (band_bottom - ink_bottom)
+    exit !(ink_top > band_top && offset <= 3 && offset >= -3)
+  }
+'; then
+  pass "report title is vertically centered in its band"
+else
+  fail "report title is vertically centered in its band"
+fi
+
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' \
+    '  header: false' '  footer: false' '---' ''
+  rhythm_word=0
+  while [ "$rhythm_word" -lt 60 ]; do
+    printf 'rhythm '
+    rhythm_word=$((rhythm_word + 1))
+  done
+  printf '\n\nSecond paragraph.\n'
+} > "$elements/rhythm.md"
+for profile in general technical report academic; do
+  run_status "$profile paragraph rhythm conversion succeeds" 0 \
+    "$CLI" --profile "$profile" "$elements/rhythm.md" "$OUTPUT/rhythm.pdf"
+  pdftotext -bbox "$OUTPUT/rhythm.pdf" "$elements/rhythm.html"
+  if awk -F'"' '
+    /<word / && $4 > top + 1 {
+      if (top && !line) line = $4 - top
+      step = $4 - top; top = $4
+    }
+    />Second<\/word>/ { paragraph = step }
+    END { exit !(line > 0 && paragraph > line + 3) }
+  ' "$elements/rhythm.html"; then
+    pass "$profile paragraphs are separated by more than their line spacing"
+  else
+    fail "$profile paragraphs are separated by more than their line spacing"
+  fi
+done
+
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' \
+    '  header: false' '  footer: false' '---' '' '## Heading' '' \
+    '> Quoted words.' '' '## Heading' '' 'Plain words.'
+} > "$elements/quote.md"
+run_status "block quote conversion succeeds" 0 \
+  "$CLI" "$elements/quote.md" "$OUTPUT/quote.pdf"
+pdftotext "$OUTPUT/quote.pdf" - | tr -s '\n\f' '  ' > "$elements/quote.txt"
+if [ "$(cat "$elements/quote.txt")" = "Heading Quoted words. Heading Plain words. " ]; then
+  pass "block quotes add no decorative mark"
+else
+  fail "block quotes add no decorative mark"
+fi
+pdftocairo -svg "$OUTPUT/quote.pdf" "$elements/quote.svg"
+assert_contains "block quotes keep the gold bar" 'fill="rgb(76.0' "$elements/quote.svg"
+assert_contains "block quotes keep the pale fill" 'fill="rgb(97.2' "$elements/quote.svg"
+pdftotext -bbox "$OUTPUT/quote.pdf" "$elements/quote.html"
+if awk -F'"' '
+  />Heading<\/word>/ { bottom = $8 }
+  />Quoted<\/word>/ { quoted = $4 - bottom }
+  />Plain<\/word>/ { plain = $4 - bottom }
+  END { exit !(quoted > plain && quoted <= plain + 9) }
+' "$elements/quote.html"; then
+  pass "a quote follows its heading as closely as text plus its inset"
+else
+  fail "a quote follows its heading as closely as text plus its inset"
+fi
+
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' \
+    '  header: false' '  footer: false' '---' '' 'Sample prose.' '' \
+    '| Weight | Other |' '|:--|:--|' '| Weight | Sample |'
+} > "$elements/table.md"
+for profile in general:10.5 technical:10 report:10.5 academic:10.75; do
+  text_size=${profile#*:}
+  profile=${profile%:*}
+  run_status "$profile table typography conversion succeeds" 0 \
+    "$CLI" --profile "$profile" "$elements/table.md" "$OUTPUT/table-$profile.pdf"
+  pdftotext -bbox "$OUTPUT/table-$profile.pdf" "$elements/table.html"
+  if awk -F'"' -v text_size="$text_size" '
+    />Sample<\/word>/ { height[++count] = $8 - $4 }
+    END {
+      if (count != 2) exit 1
+      size = text_size * height[2] / height[1]
+      exit !(size > 8.9 && size < 9.1)
+    }
+  ' "$elements/table.html"; then
+    pass "$profile table text is 9pt"
+  else
+    fail "$profile table text is 9pt"
+  fi
+done
+# Typst embeds Libertinus Serif, so Academic always has a real bold face.
+pdftotext -bbox "$OUTPUT/table-academic.pdf" "$elements/table.html"
+if awk -F'"' '
+  />Weight<\/word>/ { width[++count] = $6 - $2 }
+  END { exit !(count == 2 && width[1] > width[2] * 1.02) }
+' "$elements/table.html"; then
+  pass "table header row is bold"
+else
+  fail "table header row is bold"
+fi
+
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' '---' ''
+  term=10
+  while [ "$term" -lt 70 ]; do
+    printf 'TERM%s\n: DEFINITION%s' "$term" "$term"
+    term_words=$((term % 7 * 9))
+    while [ "$term_words" -gt 0 ]; do
+      printf ' filler'
+      term_words=$((term_words - 1))
+    done
+    printf '\n\n'
+    term=$((term + 1))
+  done
+} > "$elements/terms.md"
+for profile in general technical report academic; do
+  run_status "$profile definition flow conversion succeeds" 0 \
+    "$CLI" --profile "$profile" "$elements/terms.md" "$OUTPUT/terms.pdf"
+  pdftotext -bbox "$OUTPUT/terms.pdf" "$elements/terms.html"
+  if awk -F'"' '
+    /<page / { page++; bottom = 0 }
+    />TERM[0-9]+<\/word>/ {
+      if (bottom) entry = $4 - bottom
+      terms++; term_page = page; left = $2; top = $4; term_bottom = $8
+    }
+    />DEFINITION[0-9]+<\/word>/ {
+      definitions++
+      if (page != term_page || $2 < left + 8 || $4 < term_bottom - 4) bad = 1
+      if (bottom && entry < 1.5 * ($4 - term_bottom)) bad = 1
+    }
+    /<word / { bottom = $8 }
+    END { exit bad || terms != 60 || definitions != 60 || page < 3 }
+  ' "$elements/terms.html"; then
+    pass "$profile terms sit above their indented definitions on one page"
+  else
+    fail "$profile terms sit above their indented definitions on one page"
+  fi
+done
+
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' \
+    '  header: false' '  footer: false' '---' '' \
+    '- One' '  - Two' '    - Three' '' 'Between.' '' \
+    '- [x] Done' '- [ ] Pending' '  - Inner' '  - [x] Subtask' '- Regular' '' \
+    'Between.' ''
+  printf '%s' '- [ ] Wrapped'
+  task_word=0
+  while [ "$task_word" -lt 60 ]; do
+    printf ' wrap'
+    task_word=$((task_word + 1))
+  done
+  printf '\n\n  Continued\n'
+} > "$elements/lists.md"
+run_status "list marker conversion succeeds" 0 \
+  "$CLI" "$elements/lists.md" "$OUTPUT/lists.pdf"
+pdftotext -layout "$OUTPUT/lists.pdf" - | tr -d '\f' |
+  sed 's/^ *//; s/  */ /g; /^$/d' > "$elements/lists.txt"
+for list_line in '• One' '– Two' '· Three'; do
+  if grep -Fx "$list_line" "$elements/lists.txt" >/dev/null; then
+    pass "list level uses its marker: $list_line"
+  else
+    fail "list level uses its marker: $list_line"
+  fi
+done
+for list_line in '☒ Done' '☐ Pending' '– Inner' '☒ Subtask' '• Regular'; do
+  if grep -Fx "$list_line" "$elements/lists.txt" >/dev/null; then
+    pass "task list shows only the expected marker: $list_line"
+  else
+    fail "task list shows only the expected marker: $list_line"
+  fi
+done
+pdftotext -bbox "$OUTPUT/lists.pdf" "$elements/lists.html"
+if awk -F'"' '
+  function near(value) { return value - left < 0.5 && left - value < 0.5 }
+  />Wrapped<\/word>/ { left = $2; top = $4 }
+  />wrap<\/word>/ && $4 > top + 1 { top = $4; lines++; if (!near($2)) bad = 1 }
+  />Continued<\/word>/ { continued = near($2) }
+  END { exit bad || !lines || !continued }
+' "$elements/lists.html"; then
+  pass "wrapped task text keeps its hanging indent"
+else
+  fail "wrapped task text keeps its hanging indent"
+fi
+
+if awk -F'"' '
+  />One<\/word>/ { one = $4 }
+  />Two<\/word>/ { bullets = $4 - one }
+  />Done<\/word>/ { done = $4 }
+  />Pending<\/word>/ { tasks = $4 - done }
+  END { exit !(bullets > 0 && tasks < bullets + 0.5 && tasks > bullets - 0.5) }
+' "$elements/lists.html"; then
+  pass "task items keep the line spacing of bullets"
+else
+  fail "task items keep the line spacing of bullets"
+fi
+
+{
+  printf '%s\n' '---' 'title: Contrast' 'subtitle: Subtitle' \
+    'date: 2026-01-01' '---' '' '#### Fourth level' '' \
+    'Body with ~~struck text~~ and a note.[^1]' '' \
+    '| A | B |' '|:--|:--|' '| a | ~~b~~ |' '' ': Caption' '' '[^1]: Footnote.'
+} > "$elements/contrast.md"
+for profile in general technical report academic; do
+  run_status "$profile secondary text conversion succeeds" 0 \
+    "$CLI" --profile "$profile" "$elements/contrast.md" "$OUTPUT/contrast.pdf"
+  pdftohtml -xml -hidden -i "$OUTPUT/contrast.pdf" "$elements/contrast" >/dev/null 2>&1
+  # The table header is the darkest fill behind secondary text; the page number
+  # is white over the accent color.
+  if awk "$contrast_functions"'
+    BEGIN { background = luminance("f0f4f8") }
+    /<fontspec / {
+      match($0, /color="#[0-9a-fA-F]+"/)
+      color = tolower(substr($0, RSTART + 8, 6))
+      if (color == "ffffff") next
+      if (!(color in seen)) { seen[color] = 1; colors++ }
+      if (contrast(background, color) < 4.5) {
+        print "low contrast: #" color > "/dev/stderr"; bad = 1
+      }
+    }
+    END { exit bad || colors < 3 }
+  ' "$elements/contrast.xml"; then
+    pass "$profile secondary text keeps 4.5:1 contrast"
+  else
+    fail "$profile secondary text keeps 4.5:1 contrast"
+  fi
+done
+sed '/^  toc: true$/a\
+  header:\
+    text: EXPLICIT_HEADER
+' "$elements/front.md" > "$elements/front-header.md"
+run_status "explicit header with contents conversion succeeds" 0 \
+  "$CLI" "$elements/front-header.md" "$OUTPUT/front-header.pdf"
+pdftotext -f 2 -l 2 "$OUTPUT/front-header.pdf" "$elements/front-header.txt"
+assert_contains "contents page keeps an explicit running header" \
+  "EXPLICIT_HEADER" "$elements/front-header.txt"
+
+{
+  printf '%s\n' '# Long alert' '' '> [!NOTE]' '> ALERT_START'
+  alert_line=0
+  while [ "$alert_line" -lt 80 ]; do
+    printf '>\n> Alert paragraph %s.\n' "$alert_line"
+    alert_line=$((alert_line + 1))
+  done
+  printf '>\n> ALERT_END\n'
+} > "$elements/long-alert.md"
+run_status "alert taller than a page conversion succeeds" 0 \
+  "$CLI" "$elements/long-alert.md" "$OUTPUT/long-alert.pdf"
+pdftotext "$OUTPUT/long-alert.pdf" "$elements/long-alert.txt"
+if awk '
+  BEGIN { RS = "\f" }
+  /ALERT_START/ { first = NR }
+  /ALERT_END/ { last = NR }
+  { paragraphs += gsub(/Alert paragraph/, "") }
+  END { exit !(first && last > first && paragraphs == 80) }
+' "$elements/long-alert.txt"; then
+  pass "alert taller than a page still breaks without losing content"
+else
+  fail "alert taller than a page still breaks without losing content"
+fi
+
+# The heading page must hold the first rows of a table about one page tall.
+stranded=
+for rows in 32 35 38 41 44; do
+  {
+    printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' '---' ''
+    for spacer in 1 2 3 4 5; do printf 'Spacer %s.\n\n' "$spacer"; done
+    printf '# PARENT\n\n## CHILD\n\n| Key | Value |\n|:--|:--|\n'
+    row=1
+    while [ "$row" -le "$rows" ]; do
+      printf '| ROW%s | value |\n' "$row"
+      row=$((row + 1))
+    done
+  } > "$elements/tall-table.md"
+  run_status "table of $rows rows conversion succeeds" 0 \
+    "$CLI" "$elements/tall-table.md" "$OUTPUT/tall-table.pdf"
+  pdftotext "$OUTPUT/tall-table.pdf" "$elements/tall-table.txt"
+  # The running header repeats PARENT, so CHILD locates the headings.
+  awk '
+    BEGIN { RS = "\f" }
+    /CHILD/ { found = /ROW1\n/ && /ROW2\n/ }
+    END { exit !found }
+  ' "$elements/tall-table.txt" || stranded="$stranded $rows"
+done
+if [ -z "$stranded" ]; then
+  pass "headings stay with the first rows of a nearly full-page table"
+else
+  printf '  stranded at rows:%s\n' "$stranded" >&2
+  fail "headings stay with the first rows of a nearly full-page table"
+fi
+
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' '---' ''
+  table=10
+  while [ "$table" -lt 40 ]; do
+    [ $((table % 3)) -ne 0 ] || printf 'Spacer paragraph.\n\n'
+    printf '| CELL%s[^cell%s] | Value |\n|:--|:--|\n| a | b |\n| c | d |\n| e | f |\n\n' \
+      "$table" "$table"
+    printf ': CAPTION%s[^caption%s]\n\n' "$table" "$table"
+    printf '[^cell%s]: NOTECELL%s.\n\n[^caption%s]: NOTECAPTION%s.\n\n' \
+      "$table" "$table" "$table" "$table"
+    table=$((table + 1))
+  done
+} > "$elements/table-notes.md"
+for profile in general technical; do
+  run_status "$profile table note flow conversion succeeds" 0 \
+    "$CLI" --profile "$profile" "$elements/table-notes.md" "$OUTPUT/table-notes.pdf"
+  pdftotext "$OUTPUT/table-notes.pdf" "$elements/table-notes.txt"
+  # Typst keeps the first note of a block on its page; a later one that does not
+  # fit may follow, but no note may come before its reference.
+  if awk '
+    BEGIN { RS = "\f" }
+    { page = $0; gsub(/NOTECELL/, "cellnote", page); gsub(/NOTECAPTION/, "captionnote", page)
+      for (id = 10; id < 40; id++) {
+        if (index(page, "CAPTION" id)) { reference[id] = NR; total++ }
+        if (index(page, "captionnote" id)) first[id] = NR
+        if (index(page, "cellnote" id)) second[id] = NR } }
+    END {
+      for (id = 10; id < 40; id++)
+        if (first[id] != reference[id] || second[id] < reference[id]) bad = 1
+      exit bad || total != 30 || NR < 3
+    }
+  ' "$elements/table-notes.txt"; then
+    pass "$profile table notes never come before their table"
+  else
+    fail "$profile table notes never come before their table"
+  fi
+done
+
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' \
+    '  header: false' '  footer: false' '---' '' '# Counted' ''
+  for level in 1 2 3 4 5 6; do
+    printf '######' | cut -c "1-$level" | tr -d '\n'
+    printf ' Plain%s {.unnumbered}\n\nText.\n\n' "$level"
+  done
+  printf '## Nested\n'
+} > "$elements/unnumbered.md"
+for profile in technical report academic; do
+  run_status "$profile unnumbered heading conversion succeeds" 0 \
+    "$CLI" --profile "$profile" "$elements/unnumbered.md" "$OUTPUT/unnumbered.pdf"
+  pdftotext -layout "$OUTPUT/unnumbered.pdf" - | sed 's/^ *//; s/  */ /g' \
+    > "$elements/unnumbered.txt"
+  if [ "$(grep -Ec '^Plain[1-6]$' "$elements/unnumbered.txt")" -eq 6 ] &&
+     grep -Fx '1. Counted' "$elements/unnumbered.txt" >/dev/null &&
+     grep -Fx '1.1. Nested' "$elements/unnumbered.txt" >/dev/null; then
+    pass "$profile unnumbered headings print no number at any level"
+  else
+    fail "$profile unnumbered headings print no number at any level"
+  fi
+done
+
+# Joined characters may use only the glyphs that separate characters use.
+{
+  printf '%s\n' '---' 'title: "Title a -> b"' 'subtitle: "Sub a => b"' 'md2pdf:' \
+    '  toc: false' '  footer: {text: "Foot a <- b"}' '---' '' 'First a -> b page.' '' \
+    '## Head a -> b --> c' '' 'Prose a -> b => c <- d --> e <-> f.' '' \
+    '| Col a -> b |' '|:--|' '| Cell a => b |'
+} > "$elements/arrows.md"
+sed '/^---$/!{ /^|:--|$/!{ s/<->/< - >/g; s/-->/- - >/g; s/->/- >/g; s/=>/= >/g; s/<-/< -/g; }; }' \
+  "$elements/arrows.md" > "$elements/arrows-apart.md"
+for arrows in arrows arrows-apart; do
+  run_status "$arrows conversion succeeds" 0 \
+    "$CLI" "$elements/$arrows.md" "$OUTPUT/$arrows.pdf"
+  for page in 1 2; do
+    pdftocairo -svg -f "$page" -l "$page" "$OUTPUT/$arrows.pdf" - |
+      grep -c '<g id="glyph-'
+  done > "$elements/$arrows.count"
+done
+if [ "$(awk '$1 > 9' "$elements/arrows.count" | grep -c .)" -eq 2 ] &&
+   cmp "$elements/arrows.count" "$elements/arrows-apart.count" >/dev/null; then
+  pass "typed arrows are not drawn as ligatures"
+else
+  fail "typed arrows are not drawn as ligatures"
+fi
+pdftotext "$OUTPUT/arrows.pdf" "$elements/arrows.txt"
+assert_contains "typed arrows keep their characters" \
+  "Prose a -> b => c <- d --> e <-> f." "$elements/arrows.txt"
+
+# shellcheck disable=SC2016 # The backticks are literal Markdown code.
+printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' \
+  '  header: false' '  footer: false' '---' '' '- [ ]' '- [x]' '- [ ] Named' '- `[ ]`' \
+  > "$elements/empty-task.md"
+run_status "empty task conversion succeeds" 0 \
+  "$CLI" "$elements/empty-task.md" "$OUTPUT/empty-task.pdf"
+if [ "$(pdftotext -layout "$OUTPUT/empty-task.pdf" - | tr -d '\f' |
+    tr -s ' \n' '  ' | sed 's/^ *//; s/ *$//')" = '☐ ☒ ☐ Named • [ ]' ]; then
+  pass "empty task items show only their checkbox"
+else
+  fail "empty task items show only their checkbox"
+fi
+
+# Rename the rule in the output of Pandoc to emulate the versions around 3.10.
+for rule_name in divider horizontalrule; do
+  rule_bin=$elements/pandoc-$rule_name
+  mkdir -p "$rule_bin"
+  case $rule_name in
+    divider) rule_edit='s/^#horizontalrule$/#divider()/' ;;
+    horizontalrule) rule_edit='s/^#divider()$/#horizontalrule/' ;;
+  esac
+  # shellcheck disable=SC2016 # The generated script expands its own variables.
+  {
+    printf '#!/bin/sh\n'
+    printf 'case " $* " in *" --to=typst "*) ;; *) exec "$REAL_PANDOC" "$@" ;; esac\n'
+    printf '"$REAL_PANDOC" "$@" > "$RULE_OUTPUT" || exit\n'
+    printf 'sed "$RULE_EDIT" "$RULE_OUTPUT"\n'
+  } > "$rule_bin/pandoc"
+  chmod +x "$rule_bin/pandoc"
+  run_status "$rule_name conversion succeeds" 0 \
+    env PATH="$rule_bin:$PATH" REAL_PANDOC="$(command -v pandoc)" \
+      RULE_EDIT="$rule_edit" RULE_OUTPUT="$elements/$rule_name.typ" \
+      "$CLI" "$elements/rule.md" "$OUTPUT/$rule_name.pdf"
+  pdftotext -bbox "$OUTPUT/$rule_name.pdf" - | grep '<word' \
+    > "$elements/$rule_name.words"
+done
+if grep -F '>After<' "$elements/divider.words" >/dev/null &&
+   cmp "$elements/divider.words" "$elements/horizontalrule.words" >/dev/null; then
+  pass "horizontal rules take the same space with every Pandoc version"
+else
+  fail "horizontal rules take the same space with every Pandoc version"
+fi
+
+# An alert that fits at the page width can be taller than a page in its cell.
+{
+  cell_rule='+----------+------------------------------------------------------------+'
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' '---' '' "$cell_rule"
+  printf '| %-8s | %-58s |\n' '::: note' 'Side'
+  cell_word=100
+  while [ "$cell_word" -lt 300 ]; do
+    printf '| %-8s | %-58s |\n' "CELL$cell_word" ''
+    cell_word=$((cell_word + 1))
+  done
+  printf '| %-8s | %-58s |\n%s\n' ':::' '' "$cell_rule"
+} > "$elements/cell-alert.md"
+run_status "alert in a narrow cell conversion succeeds" 0 \
+  "$CLI" "$elements/cell-alert.md" "$OUTPUT/cell-alert.pdf"
+if [ "$(pdftotext "$OUTPUT/cell-alert.pdf" - | grep -o 'CELL[0-9]*' |
+    sort -u | grep -c .)" -eq 200 ]; then
+  pass "an alert in a narrow cell loses no content"
+else
+  fail "an alert in a narrow cell loses no content"
+fi
+
+printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' '---' '' \
+  '+------------------+------------------+' '| Weight           | Other            |' \
+  '+------------------+------------------+' '| Weight           | Other            |' \
+  '+==================+==================+' '| Weight           | Other            |' \
+  '+------------------+------------------+' > "$elements/header-rows.md"
+run_status "multi-row table header conversion succeeds" 0 \
+  "$CLI" --profile academic "$elements/header-rows.md" "$OUTPUT/header-rows.pdf"
+pdftotext -bbox "$OUTPUT/header-rows.pdf" "$elements/header-rows.html"
+if awk -F'"' '
+  />Weight<\/word>/ { width[++count] = $6 - $2 }
+  END { exit !(count == 3 && width[1] > width[3] * 1.02 && width[2] > width[3] * 1.02) }
+' "$elements/header-rows.html"; then
+  pass "every row of a multi-row table header is bold"
+else
+  fail "every row of a multi-row table header is bold"
+fi
+# An alert in a deep list is much narrower, and so taller, than on the full page.
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' '---' ''
+  for alert_words in 280 300 320 340 360 380; do
+    indent=
+    for level in 1 2 3 4 5 6 7 8; do
+      printf '%s- level %s\n\n' "$indent" "$level"
+      indent="$indent    "
+    done
+    printf '%s> [!NOTE]\n%s> DEEP' "$indent" "$indent"
+    word=1
+    while [ "$word" -lt "$alert_words" ]; do
+      printf ' DEEP'
+      word=$((word + 1))
+    done
+    printf '\n\nEnd of list.\n\n'
+  done
+} > "$elements/deep-alert.md"
+run_status "deeply nested alert conversion succeeds" 0 \
+  "$CLI" "$elements/deep-alert.md" "$OUTPUT/deep-alert.pdf"
+pdftotext -bbox "$OUTPUT/deep-alert.pdf" "$elements/deep-alert.html"
+if awk -F'"' '
+  /<page / { bottom = $4 - 79 }
+  />DEEP<\/word>/ && $8 <= bottom { words++ }
+  END { exit words != 1980 }
+' "$elements/deep-alert.html"; then
+  pass "deeply nested alerts keep all their text inside the page body"
+else
+  fail "deeply nested alerts keep all their text inside the page body"
+fi
+# --- End element rendering ---
+
 run_status "wide table conversion succeeds" 0 \
   "$CLI" "$SOURCE/wide-table.md" "$OUTPUT/wide-table.pdf"
 pdfinfo -f 1 -l 3 "$OUTPUT/wide-table.pdf" > "$TMP_ROOT/wide.info"
@@ -1368,12 +2170,33 @@ run_status "successful Typst warnings remain visible" 0 \
 assert_contains "successful Typst diagnostic is preserved" \
   "warning: representative missing-glyph diagnostic" "$last_stderr"
 
-run_status "missing preferred font uses fallback with a visible warning" 0 \
-  env PATH="$typst_proxy_bin:$PATH" MD2PDF_REAL_TYPST="$real_typst" \
-    MD2PDF_TYPST_MODE=missing-font \
-    "$CLI" "$SOURCE/simple.md" "$OUTPUT/missing-preferred-font.pdf"
-assert_contains "missing preferred font diagnostic names the family" \
-  "preferred body font is unavailable: Libertinus Serif" "$last_stderr"
+typst fonts > "$TMP_ROOT/typst-fonts.txt"
+for profile in general technical report academic; do
+  case $profile in
+    academic) body_font="Libertinus Serif" ;;
+    *) body_font=Inter ;;
+  esac
+  run_status "$profile missing preferred fonts use fallbacks" 0 \
+    env PATH="$typst_proxy_bin:$PATH" MD2PDF_REAL_TYPST="$real_typst" \
+      MD2PDF_TYPST_MODE=missing-font \
+      "$CLI" --profile "$profile" "$SOURCE/simple.md" \
+        "$OUTPUT/missing-preferred-font.pdf"
+  missing_font_stderr=$last_stderr
+  assert_contains "$profile missing body font diagnostic names the family" \
+    "preferred body font is unavailable: $body_font;" "$missing_font_stderr"
+  assert_contains "$profile missing code font diagnostic names the family" \
+    "preferred mono font is unavailable: JetBrains Mono;" "$missing_font_stderr"
+
+  # The preferred families are optional on a host, so check embedding when present.
+  pdffonts "$OUTPUT/profile-$profile.pdf" > "$TMP_ROOT/profile-$profile.fonts"
+  for preferred_font in "$body_font" "JetBrains Mono"; do
+    if grep -Fx "$preferred_font" "$TMP_ROOT/typst-fonts.txt" >/dev/null 2>&1; then
+      assert_contains "$profile embeds $preferred_font" \
+        "+$(printf '%s' "$preferred_font" | tr -d ' ')" \
+        "$TMP_ROOT/profile-$profile.fonts"
+    fi
+  done
+done
 
 printf 'existing target\n' > "$OUTPUT/typst-failure.pdf"
 cp "$OUTPUT/typst-failure.pdf" "$TMP_ROOT/typst-failure.expected"

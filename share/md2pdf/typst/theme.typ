@@ -1,7 +1,8 @@
-#let horizontalrule = {
+// Pandoc emits `#divider()` since 3.10 and `#horizontalrule` before that.
+// A block with its own spacing takes the same room for both names.
+#let horizontalrule = block(width: 100%, above: 1.6em, below: 1.6em, {
   let accent-gold = rgb("#c2a24a")
   let gray-light = rgb("#cccccc")
-  v(0.5em)
   grid(
     columns: (1fr, 10pt, 1fr),
     gutter: 0pt,
@@ -9,7 +10,66 @@
     align(horizon, circle(radius: 2.5pt, fill: accent-gold)),
     align(horizon, line(length: 100%, stroke: gradient.linear(gray-light, rgb("#ffffff00")))),
   )
-  v(0.5em)
+})
+
+// Fonts such as Inter draw typed arrows (`->`, `=>`) as symbols, and smart
+// typography joins their hyphens; prose shows the characters as typed. Other
+// text keeps its contextual alternates, which some scripts need.
+#let literal-arrows(body) = {
+  show regex("[-–—]+[<>=][-–—<>=]*|[<>=][-–—<>=]+"): it => text(
+    features: (calt: 0),
+    it.text.replace("—", "---").replace("–", "--"),
+  )
+  body
+}
+
+// A light syntax theme whose tokens all keep 4.5:1 contrast on `code-block`.
+#let syntax-theme = {
+  let rules = (
+    ("comment, punctuation.definition.comment", "#59636e"),
+    ("string, punctuation.definition.string", "#0a3069"),
+    ("constant, constant.character.escape, support.constant", "#0550ae"),
+    ("keyword, storage", "#b31d28"),
+    ("entity.name, support.function, variable.function, meta.annotation", "#6639ba"),
+    ("entity.name.tag, markup.inserted", "#116329"),
+    ("entity.other.attribute-name, support.type", "#0550ae"),
+    ("markup.deleted, invalid", "#b31d28"),
+    ("markup.heading", "#0550ae"),
+  )
+  let entry((scope, color)) = (
+    "<dict><key>scope</key><string>" + scope + "</string><key>settings</key><dict>"
+      + "<key>foreground</key><string>" + color + "</string></dict></dict>"
+  )
+  bytes(
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>"
+      + "<key>name</key><string>md2pdf</string><key>settings</key><array>"
+      + "<dict><key>settings</key><dict><key>foreground</key><string>#1f2328</string></dict></dict>"
+      + rules.map(entry).join()
+      + "</array></dict></plist>",
+  )
+}
+
+// How many tables enclose the current content.
+#let table-depth = state("md2pdf-table-depth", 0)
+
+// Content up to 80% of the page height moves whole, which leaves room for the
+// headings before it; taller content may break. The page gives the size because
+// Typst misplaces the footnotes of an unbreakable block inside `layout`.
+#let keep-together(body) = context {
+  let (width, height) = (page.width, page.height)
+  if page.flipped { (width, height) = (height, width) }
+  // Typst folds four equal margins into one length.
+  let margin(side) = (if type(page.margin) == dictionary { page.margin.at(side) } else { page.margin }).length
+  // Lists and quotes indent their content, which makes it narrower and taller.
+  width -= calc.max(margin("left"), here().position().x) + margin("right")
+  height -= margin("top") + margin("bottom")
+  let keep(width) = {
+    let needed = measure(block(width: width, body)).height
+    block(width: 100%, breakable: needed > 80% * height, body)
+  }
+  // A table cell can be much narrower than the page, so there only `layout`
+  // tells whether the content fits; a wrong guess would cut it off.
+  if table-depth.get() == 0 { keep(width) } else { layout(size => keep(size.width)) }
 }
 
 #let alert-label(lang, kind) = {
@@ -44,7 +104,7 @@
     caution: rgb("#b53b3b"),
   )
   let accent = colors.at(kind)
-  block(
+  keep-together(block(
     width: 100%,
     breakable: true,
     fill: accent.lighten(91%),
@@ -56,15 +116,39 @@
       v(0.25em)
       body
     },
-  )
+  ))
 }
 
-#let heading-content(it, numbered: false, uppercase: false) = context {
-  if numbered {
-    counter(heading).display("1.1.1.")
+// Markers from a fallback font or in another size keep the line height of the text.
+#let list-marker(..style, body) = context {
+  let height = measure("H").height
+  text(top-edge: height, ..style, body)
+}
+
+// A list whose task items show a checkbox instead of the marker of their depth.
+// `tasks` holds one entry per item: true, false, or none for a regular item.
+#let task-list(theme, id, tasks, tight, ..items) = {
+  let item = counter("md2pdf-task-list-" + str(id))
+  let marker(depth) = {
+    item.step()
+    context {
+      // A repeated table header lays its list out again, so the count can pass the end.
+      let done = tasks.at(calc.rem(item.get().first() - 1, tasks.len()))
+      let regular = list.marker.at(calc.rem(depth, list.marker.len()))
+      if done == none { regular } else {
+        list-marker(fill: theme.colors.accent, if done { "☒" } else { "☐" })
+      }
+    }
+  }
+  list(tight: tight, marker: marker, ..items)
+}
+
+#let heading-content(it) = context {
+  if it.numbering != none {
+    counter(heading).display(it.numbering)
     h(0.5em)
   }
-  if uppercase { upper(it.body) } else { it.body }
+  it.body
 }
 
 #let table-code(theme, body, landscape: false) = {
@@ -86,20 +170,24 @@
 
   set heading(numbering: if config.section_numbering { "1.1.1." } else { none })
 
+  let heading-size(level) = theme.heading-sizes.at(calc.min(level, 5) - 1)
+  // Space above and below each level, always closer to the text it introduces.
+  // Level one keeps part of its space inside, so it also clears the running header.
+  let heading-spacing = ((1, 1), (2.1, 0.9), (1.8, 0.8), (1.6, 0.75), (1.5, 0.75), (1.5, 0.75))
+  let heading-colors = (accent, accent, accent-light, gray-mid, gray-mid, gray-mid)
+
   show heading.where(level: 1): it => {
+    v(1.4 * theme.text-size)
     if theme.heading-style == "technical" {
-      v(1em)
       block(
         width: 100%,
         breakable: true,
         fill: accent.lighten(92%),
         stroke: (left: 4pt + accent-gold),
         inset: (x: 10pt, y: 6pt),
-        text(size: 15pt, weight: "bold", fill: accent, heading-content(it, numbered: config.section_numbering)),
+        text(size: heading-size(1), weight: "bold", fill: accent, heading-content(it)),
       )
-      v(0.35em)
     } else if theme.heading-style == "report" {
-      v(1.7em)
       block(
         width: 100%,
         breakable: true,
@@ -108,61 +196,50 @@
         grid(
           columns: (4pt, 1fr),
           gutter: 10pt,
+          align: horizon,
           rect(width: 4pt, height: 26pt, fill: accent-gold),
-          text(size: 19pt, weight: "bold", fill: accent, heading-content(it, numbered: config.section_numbering)),
+          text(size: heading-size(1), weight: "bold", fill: accent, heading-content(it)),
         ),
       )
-      v(0.45em)
     } else if theme.heading-style == "academic" {
-      v(1.35em)
       block(
         width: 100%,
         breakable: true,
         fill: accent.lighten(96%),
         stroke: (bottom: 0.6pt + accent-gold),
         inset: (x: 9pt, y: 5pt),
-        text(size: 14pt, weight: "bold", fill: accent, heading-content(it, numbered: config.section_numbering)),
+        text(size: heading-size(1), weight: "bold", fill: accent, heading-content(it)),
       )
-      v(0.25em)
     } else {
-      v(1.5em)
       block(
         width: 100%,
         breakable: true,
         fill: accent.lighten(96%),
         stroke: (left: 3pt + accent-gold),
         inset: (x: 10pt, y: 6pt),
-        text(size: 18pt, weight: "bold", fill: accent, heading-content(it, numbered: config.section_numbering)),
+        text(size: heading-size(1), weight: "bold", fill: accent, heading-content(it)),
       )
-      v(0.5em)
     }
   }
 
-  show heading.where(level: 2): it => {
-    v(if theme.heading-style == "technical" { 0.7em } else { 1em })
-    if theme.heading-style == "academic" {
-      set text(size: 11pt, weight: "bold", fill: accent)
-      heading-content(it, numbered: config.section_numbering)
-    } else {
-      set text(size: 10pt, weight: "bold", fill: accent-light, tracking: 0.8pt)
-      heading-content(it, numbered: config.section_numbering, uppercase: true)
-    }
-    v(0.2em)
+  show heading: it => {
+    if it.level == 1 { return it }
+    set text(
+      size: heading-size(it.level),
+      weight: "bold",
+      fill: heading-colors.at(calc.min(it.level, 6) - 1),
+    )
+    heading-content(it)
   }
 
-  show heading.where(level: 3): it => {
-    v(0.8em)
-    set text(size: 11pt, weight: "bold", fill: accent-light)
-    heading-content(it, numbered: config.section_numbering)
-    v(0.1em)
+  show heading: it => {
+    let (above, below) = heading-spacing.at(calc.min(it.level, 6) - 1)
+    set block(above: above * theme.text-size, below: below * theme.text-size)
+    it
   }
 
-  show heading.where(level: 4): it => {
-    v(0.6em)
-    set text(size: 10pt, weight: "bold", fill: gray-mid)
-    heading-content(it, numbered: config.section_numbering)
-    v(0.1em)
-  }
+  // Outermost heading rule: no level may be stranded at the bottom of a page.
+  show heading: it => block(width: 100%, sticky: true, it)
 
   show raw.where(block: false): it => {
     text(
@@ -173,37 +250,27 @@
     )
   }
 
+  set raw(theme: syntax-theme)
   show raw.where(block: true): it => {
-    let language = if it.lang != none {
-      box(
-        fill: rgb("#313244"),
-        inset: (x: 8pt, y: 3pt),
-        radius: (top-left: 4pt, top-right: 4pt),
-        text(font: theme.fonts.mono, size: 8pt, fill: rgb("#89b4fa"), it.lang),
-      )
-    } else {
-      none
-    }
-
     v(0.4em)
-    stack(
-      dir: ttb,
-      if language != none { language } else { v(0pt) },
-      block(
-        width: 100%,
-        fill: theme.colors.code-block,
-        inset: if theme.name == "technical" { 10pt } else { 14pt },
-        radius: if it.lang != none {
-          (top-left: 0pt, top-right: 4pt, bottom-left: 6pt, bottom-right: 6pt)
-        } else {
-          6pt
-        },
-        {
-          set text(font: theme.fonts.mono, size: theme.code-size, fill: theme.colors.code-text)
-          set par(leading: if theme.name == "technical" { 0.45em } else { 0.55em })
-          it
-        },
-      ),
+    block(
+      width: 100%,
+      fill: theme.colors.code-block,
+      stroke: 0.5pt + theme.colors.code-border,
+      inset: if theme.name == "technical" { 9pt } else { 12pt },
+      radius: 4pt,
+      {
+        set text(font: theme.fonts.mono, size: theme.code-size, fill: theme.colors.code-text)
+        set par(leading: if theme.name == "technical" { 0.5em } else { 0.6em }, justify: false)
+        if it.lang != none {
+          block(
+            sticky: true,
+            below: 0.8em,
+            text(size: 0.85em, fill: theme.colors.code-label, it.lang),
+          )
+        }
+        it
+      },
     )
     v(0.4em)
   }
@@ -224,14 +291,30 @@
     inset: theme.table-inset,
   )
   show table: set text(size: theme.table-size, hyphenate: true)
+  show table: it => {
+    // Pandoc omits the header element for tables without header text.
+    let header-cells = it.children.filter(child => child.func() == table.header).map(child => child.children).flatten()
+    let area = header-cells.map(cell => cell.at("colspan", default: 1) * cell.at("rowspan", default: 1)).sum(default: 0)
+    let header-rows = area / it.columns.len()
+    show table.cell: cell => {
+      set text(weight: "bold") if cell.y < header-rows
+      cell
+    }
+    table-depth.update(depth => depth + 1)
+    it
+    table-depth.update(depth => depth - 1)
+  }
   show table: set par(justify: false, leading: 0.45em, linebreaks: "optimized")
   show figure.where(kind: table): set block(breakable: true)
+  show figure.where(kind: table): keep-together
   show figure.where(kind: table): set figure.caption(position: top)
   show figure.where(kind: image): set figure.caption(position: bottom)
   show figure.caption: it => {
     set text(size: 9pt, style: "italic", fill: gray-mid)
     it
   }
+
+  show divider: horizontalrule
 
   show link: it => {
     set text(fill: accent-light)
@@ -241,40 +324,30 @@
   set list(
     indent: 8pt,
     marker: (
-      text(fill: accent, size: 11pt, sym.bullet),
-      text(fill: accent-light, size: 9pt, sym.circle.stroked),
-      text(fill: gray-mid, size: 9pt, sym.square.stroked),
+      text(fill: accent, sym.bullet),
+      text(fill: accent-light, sym.dash.en),
+      list-marker(fill: accent, size: 1.5em, baseline: 0.08em, sym.dot.c),
     ),
   )
   set enum(indent: 8pt, numbering: "1.a.i.")
 
   show terms: it => {
     for child in it.children {
-      grid(
-        columns: (auto, 1fr),
-        gutter: 8pt,
-        text(weight: "bold", fill: accent, child.term),
-        block(inset: (left: 0pt), child.description),
-      )
-      v(0.3em)
+      block(sticky: true, below: 0.65em, text(weight: "bold", fill: accent, child.term))
+      block(width: 100%, below: 1.3em, inset: (left: 1.5em), child.description)
     }
   }
 
   set quote(block: true)
+  // Typst gives block quotes 2.4em; use the ordinary paragraph spacing instead.
+  show quote.where(block: true): set block(above: auto, below: auto)
   show quote.where(block: true): it => {
     block(
       width: 100%,
-      inset: (left: 20pt, right: 8pt, top: 8pt, bottom: 8pt),
+      inset: (left: 12pt, right: 8pt, y: 8pt),
       stroke: (left: 3pt + accent-gold),
       fill: rgb("#f8f6f0"),
-      {
-        place(
-          dx: -16pt,
-          dy: -2pt,
-          text(size: 28pt, fill: accent-gold, weight: "bold", ["]),
-        )
-        text(style: "italic", fill: rgb("#444444"), it.body)
-      },
+      text(style: "italic", fill: rgb("#444444"), it.body),
     )
   }
 

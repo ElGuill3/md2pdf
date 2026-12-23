@@ -98,9 +98,9 @@ compatibility. Prefer the namespaced schema for new documents.
 | Profile | Cover | Contents | Section numbers | Distinguishing defaults |
 |---|---:|---:|---:|---|
 | `general` | Yes | Depth 3 | No | A4, balanced margins |
-| `technical` | Yes | Depth 4 | Yes | Compact margins and sans body |
+| `technical` | Yes | Depth 4 | Yes | Compact margins and dense type |
 | `report` | Yes | Depth 3 | Yes | Wider formal margins |
-| `academic` | Yes | No | Yes | Restrained margins and numbered equations |
+| `academic` | Yes | No | Yes | Restrained margins, serif body, and numbered equations |
 
 Any explicit layout value is applied after these defaults.
 
@@ -113,6 +113,7 @@ page number; body furniture begins on the following page.
 With the default empty `header.text`, each body-page header shows the current
 level-one heading. It continues the latest earlier level-one heading on later
 pages and falls back to the document title before any level-one heading exists.
+The contents page has its own title, so it shows only an explicit `header.text`.
 
 Enabled footers place the page number on the left and the document title on the
 right. Set `footer.text` to replace the right-hand title. Existing overrides
