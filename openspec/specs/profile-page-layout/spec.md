@@ -8,23 +8,23 @@ Define profile-aware layout while preserving supplied metadata and configuration
 
 ### Requirement: Profile-aware cover composition
 
-Each enabled profile MUST render a golden-ratio/Fibonacci-inspired signature adapted to its existing identity. The cover MUST use non-empty supplied title, subtitle, author, affiliation, and date values and MUST NOT invent fields or values.
+Each enabled profile MUST render its own artwork: General a ribbon of fine lines, Technical an abstract source listing, Report layered data curves with one continuous series, and Academic a plain dark page with the title between two rules. The cover color MUST reach every edge of the sheet, and the artwork MUST scale with the configured paper and orientation. The cover MUST use non-empty supplied title, subtitle, author, affiliation, and date values and MUST NOT invent fields or values.
 
 #### Scenario: Identity and sparse metadata
 
 - GIVEN an enabled profile and any subset of the five metadata values
 - WHEN a PDF is rendered
-- THEN the cover shows the adapted signature and the supplied non-empty values.
+- THEN the cover shows the artwork of its profile and the supplied non-empty values.
 
 #### Scenario: Cross-profile distinction
 
 - GIVEN identical metadata rendered with two enabled profiles
 - WHEN their covers are compared
-- THEN the signatures are observably distinct and each reflects its profile.
+- THEN their artwork is observably distinct and each reflects its profile.
 
 ### Requirement: Usable long and multilingual metadata
 
-Long or multilingual supplied titles and subtitles MUST remain readable and contained. They MAY wrap or reflow but MUST NOT be silently truncated, clipped, overlapped, or overflow the page.
+Long or multilingual supplied titles and subtitles MUST remain readable and contained. They MAY wrap, reflow, or use smaller type but MUST NOT be silently truncated, clipped, overlapped, or overflow the page.
 
 #### Scenario: Long or mixed-language title
 

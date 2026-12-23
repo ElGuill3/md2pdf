@@ -43,7 +43,11 @@ All notable changes to this project are documented here.
 - Task list items show only their checkbox, and nested bullets use `•`, `–`,
   and `·`.
 - Secondary gray text is darker and keeps at least 4.5:1 contrast.
-- Cover titles wrap between words without justification, over a fainter spiral.
+- Every profile has its own full-page cover instead of the shared spiral: General
+  a ribbon of fine lines, Technical an abstract source listing, Report layered
+  data curves, and Academic a dark bound-thesis page with a ruled title.
+- Cover type shrinks to keep long titles, subtitles, and author lists on the
+  sheet, and the artwork scales with the paper and orientation.
 - CI runs once per pull request, on pushes to `main` and release tags, and on
   manual dispatch; a new push cancels the stale pull request run, while every
   `main`, tag, and manual run completes.

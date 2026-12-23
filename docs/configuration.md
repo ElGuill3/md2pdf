@@ -108,6 +108,18 @@ Every enabled cover, including `academic`, occupies a dedicated page using the
 configured paper and orientation. Cover pages suppress the header, footer, and
 page number; body furniture begins on the following page.
 
+| Profile | Cover |
+|---|---|
+| `general` | A ribbon of fine lines around the title |
+| `technical` | An abstract source listing with the title inside |
+| `report` | Layered data curves below the title |
+| `academic` | A dark bound-thesis page with the title between two rules |
+
+Covers fill the whole sheet with color, so they use more ink, and a printer that
+cannot print to the edge leaves a white border. Long titles and author lists use
+smaller type to stay on the page; more than six authors run as one paragraph.
+The date is printed as written. Set `cover: false` to omit the page.
+
 ## Running Furniture
 
 With the default empty `header.text`, each body-page header shows the current

@@ -387,39 +387,64 @@ for profile in general technical report academic; do
   profile_cover_bbox=$TMP_ROOT/profile-$profile-cover.html
   run_status "$profile cover exports page-scale vector geometry" 0 \
     pdftocairo -svg -f 1 -l 1 "$profile_pdf" "$profile_cover_svg"
-  if awk -F'"' '
-    $4 == "0.7" {
-      split($16, point, " ")
-      if (point[2] > 595.4 && point[2] < 595.8 && point[3] > 841) found=1
-    }
-    END { exit !found }
-  ' "$profile_cover_svg"; then
-    pass "$profile Fibonacci spiral uses the 0.05 percent page-width overscan"
-  else
-    fail "$profile Fibonacci spiral uses the 0.05 percent page-width overscan"
-  fi
-  if awk -F'"' '
-    $4 == "0.7" {
-      transform=$18
-      gsub(/[(), ]+/, " ", transform)
-      split(transform, matrix, " ")
-      if (matrix[6] < 0 && matrix[7] < 0) found=1
-    }
-    END { exit !found }
-  ' "$profile_cover_svg"; then
-    pass "$profile Fibonacci outer frame is clipped beyond the top and left edges"
-  else
-    fail "$profile Fibonacci outer frame is clipped beyond the top and left edges"
-  fi
-  if awk '
-    /<path fill="none" stroke-width=/ { count++ }
-    END { exit count != 7 }
-  ' "$profile_cover_svg"; then
-    pass "$profile cover contains only the page-scale Fibonacci geometry"
-  else
-    fail "$profile cover contains only the page-scale Fibonacci geometry"
-  fi
   pdftotext -f 1 -l 1 -bbox "$profile_pdf" "$profile_cover_bbox"
+  # The last row and column may hold only part of a pixel, so skip them.
+  pdftoppm -f 1 -singlefile -r 36 -gray "$profile_pdf" "$TMP_ROOT/profile-$profile-edges"
+  if od -An -v -tu1 "$TMP_ROOT/profile-$profile-edges.pgm" | awk '
+    { for (field = 1; field <= NF; field++) byte[++count] = $field }
+    END {
+      for (i = 4; byte[i] != 32; i++) width = width * 10 + byte[i] - 48
+      for (i++; byte[i] != 10; i++) height = height * 10 + byte[i] - 48
+      start = i + 5
+      for (row = 0; row < height - 1; row++)
+        for (column = 0; column < width - 1; column++)
+          if ((row == 0 || row == height - 2 || column == 0 || column == width - 2) &&
+              byte[start + row * width + column] > 250) bad = 1
+      exit bad || width < 100
+    }
+  '; then
+    pass "$profile cover color reaches every edge of the sheet"
+  else
+    fail "$profile cover color reaches every edge of the sheet"
+  fi
+  if awk -F'"' -v profile="$profile" '
+    FNR == NR {
+      if (/>Profile<\/word>/) title_top = $4
+      if (/>One<\/word>/) subtitle_top = $4
+      next
+    }
+    /<path fill="none"/ {
+      curved = / d="[^"]* C /
+      if ($4 > 0.89 && $4 < 0.91 && curved) ribbon++
+      if ($4 > 0.79 && $4 < 0.81 && /stroke="rgb\(100%, 100%, 100%\)"/) layers++
+      if ($4 > 2.19 && $4 < 2.21) {
+        series++
+        match($0, / d="[^"]*"/)
+        points = split(substr($0, RSTART + 4, RLENGTH - 5), point, " ")
+        for (i = 1; i <= points; i++) if (point[i] ~ /^[ML]$/) {
+          if (first == "") first = point[i + 1]
+          last = point[i + 1]
+        }
+      }
+      if ($4 > 0.99 && $4 < 1.01) {
+        match($0, /matrix\([^)]*\)/)
+        fields = split(substr($0, RSTART + 7, RLENGTH - 8), matrix, /, */)
+        rule[++rules] = matrix[fields]
+      }
+    }
+    / C / && !/<path d=/ { curves++ }
+    /fill="rgb\(70.19/ { marks++ }
+    END {
+      if (profile == "general") exit ribbon != 46
+      if (profile == "technical") exit marks != 36
+      if (profile == "report") exit !(layers == 13 && series == 1 && first < 0.1 && last > 595)
+      exit !(rules == 2 && rule[1] < title_top && rule[2] > title_top && rule[2] < subtitle_top && !curves)
+    }
+  ' "$profile_cover_bbox" "$profile_cover_svg"; then
+    pass "$profile cover shows its own artwork"
+  else
+    fail "$profile cover shows its own artwork"
+  fi
   if awk -F'"' '
     /<page / { width=$2; height=$4 }
     /<word / && ($2 < 0 || $4 < 0 || $6 > width || $8 > height) { overflow=1 }
@@ -740,7 +765,7 @@ assert_contains "title backslash survives" 'with a \' "$TMP_ROOT/complex.joined.
 assert_contains "title backslash word survives" "backslash" "$TMP_ROOT/complex.txt"
 assert_contains "structured author name survives" "Ada Lovelace" "$TMP_ROOT/complex.txt"
 assert_contains "structured affiliation list survives" \
-  "Analytical Society; Computing Group" "$TMP_ROOT/complex.txt"
+  "Analytical Society; Computing Group" "$TMP_ROOT/complex.joined.txt"
 assert_contains "author list survives" "Grace Hopper" "$TMP_ROOT/complex.txt"
 assert_not_contains "top-level false TOC is honored" "Contents" "$TMP_ROOT/complex.txt"
 pdfinfo "$OUTPUT/complex.pdf" > "$TMP_ROOT/complex.info"
@@ -1366,8 +1391,10 @@ contrast_functions='
     return 0.2126 * channel(substr(hex, 1, 2)) + \
       0.7152 * channel(substr(hex, 3, 2)) + 0.0722 * channel(substr(hex, 5, 2))
   }
-  function contrast(background, hex) {
-    return (background + 0.05) / (luminance(hex) + 0.05)
+  function contrast(background, hex,    ink) {
+    ink = luminance(hex)
+    if (ink > background) return (ink + 0.05) / (background + 0.05)
+    return (background + 0.05) / (ink + 0.05)
   }
 '
 
@@ -1533,9 +1560,6 @@ for profile in general technical report academic; do
   else
     fail "$profile cover title is neither hyphenated nor justified"
   fi
-  pdftocairo -svg -f 1 -l 1 "$front_pdf" "$elements/front-cover.svg"
-  assert_not_contains "$profile cover geometry is fainter than furniture rules" \
-    'stroke="rgb(78.4' "$elements/front-cover.svg"
   pdftotext -f 2 -l 2 "$front_pdf" "$elements/front-contents.txt"
   if [ "$(grep -c 'Índice' "$elements/front-contents.txt")" -eq 1 ]; then
     pass "$profile contents page shows its title once"
@@ -1644,6 +1668,64 @@ if awk '
 else
   fail "academic level-one headings keep their rule without a fill"
 fi
+
+# Crowded covers: all metadata stays on the first page, apart from each other.
+cover_title='Editorial design for multilingual document systems: criteria for layout, legibility, and maintenance over the long term'
+cover_word=Electroencephalographicallyinterdisciplinaryoverspecialization
+for cover_case in long:4 crowd:20 word:1; do
+  cover_authors=${cover_case#*:}
+  cover_case=${cover_case%:*}
+  for cover_page in a4:portrait a5:landscape legal:portrait; do
+    {
+      printf '%s\n' '---'
+      case $cover_case in
+        word) printf 'title: %s\n' "$cover_word" ;;
+        *) printf 'title: "%s"\n' "$cover_title" ;;
+      esac
+      printf '%s\n' 'subtitle: A long guide for teams that publish in several languages, with examples and known limits' 'author:'
+      author=1
+      while [ "$author" -le "$cover_authors" ]; do
+        printf '  - name: Person%s\n    affiliation: Institute%s of Applied Studies\n' "$author" "$author"
+        author=$((author + 1))
+      done
+      printf '%s\n' 'date: 2026-01-01' 'md2pdf:' '  toc: false' \
+        "  page: {paper: ${cover_page%:*}, orientation: ${cover_page#*:}}" '---' '' 'BODY'
+    } > "$elements/cover.md"
+    for profile in general technical report academic; do
+      cover_name="$profile $cover_case cover on $cover_page"
+      run_status "$cover_name conversion succeeds" 0 \
+        "$CLI" --profile "$profile" "$elements/cover.md" "$OUTPUT/cover.pdf"
+      pdftotext -f 1 -l 1 -bbox "$OUTPUT/cover.pdf" "$elements/cover.html"
+      # Lines are tighter than their boxes, so compare the middle of each word.
+      if awk -F'"' -v authors="$cover_authors" -v case_name="$cover_case" '
+        /<page / { width = $2; height = $4 }
+        /<word / {
+          word = $0; gsub(/.*">|<\/word>.*/, "", word)
+          words++
+          if ($2 < 0 || $4 < 0 || $6 > width || $8 > height) bad = 1
+          left[words] = $2; right[words] = $6
+          top[words] = $4 + 0.3 * ($8 - $4); bottom[words] = $8 - 0.3 * ($8 - $4)
+          for (i = 1; i < words; i++)
+            if (left[i] < $6 - 0.5 && right[i] > $2 + 0.5 &&
+                top[i] < bottom[words] && bottom[i] > top[words]) bad = 1
+          if (word ~ /Person[0-9]/) people++
+          if (word ~ /Institute[0-9]/) places++
+          if (word == "2026-01-01") date++
+          if (word ~ /^(Editorial|term|limits)$/) edges++
+          if (word ~ /BODY/) bad = 1
+        }
+        END {
+          exit !(!bad && people == authors && places == authors && date == 1 &&
+            edges == (case_name == "word" ? 1 : 3))
+        }
+      ' "$elements/cover.html"; then
+        pass "$cover_name keeps every value readable"
+      else
+        fail "$cover_name keeps every value readable"
+      fi
+    done
+  done
+done
 
 # A capital-only title makes the visible ink symmetric around its center.
 {
@@ -1960,10 +2042,13 @@ for profile in general technical report academic; do
   run_status "$profile secondary text conversion succeeds" 0 \
     "$CLI" --profile "$profile" "$elements/contrast.md" "$OUTPUT/contrast.pdf"
   pdftohtml -xml -hidden -i "$OUTPUT/contrast.pdf" "$elements/contrast" >/dev/null 2>&1
-  # The table header is the darkest fill behind secondary text; the page number
-  # is white over the accent color.
-  if awk "$contrast_functions"'
-    BEGIN { background = luminance("f0f4f8") }
+  # The table header is the darkest fill behind secondary text, except on the
+  # dark Academic cover; the page number is white over the accent color.
+  if awk -v profile="$profile" "$contrast_functions"'
+    /<page / {
+      dark = profile == "academic" && /number="1"/
+      background = luminance(dark ? "22344b" : "f0f4f8")
+    }
     /<fontspec / {
       match($0, /color="#[0-9a-fA-F]+"/)
       color = tolower(substr($0, RSTART + 8, 6))
