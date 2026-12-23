@@ -1671,8 +1671,9 @@ fi
 
 # Crowded covers: all metadata stays on the first page, apart from each other.
 cover_title='Editorial design for multilingual document systems: criteria for layout, legibility, and maintenance over the long term'
+cover_handle=$(printf '_national_laboratory%.0s' 1 2 3 4 5)
 cover_word=Electroencephalographicallyinterdisciplinaryoverspecialization
-for cover_case in long:4 crowd:20 word:1 identifier:1 names:2 names:3 names:5 names:6; do
+for cover_case in long:4 crowd:20 word:1 identifier:1 handle:1 names:2 names:3 names:5 names:6; do
   cover_authors=${cover_case#*:}
   cover_case=${cover_case%:*}
   for cover_page in a4:portrait a5:landscape legal:portrait; do
@@ -1688,6 +1689,7 @@ for cover_case in long:4 crowd:20 word:1 identifier:1 names:2 names:3 names:5 na
       while [ "$author" -le "$cover_authors" ]; do
         # Long names must not reach the next author.
         case $cover_case in
+          handle) printf '  - name: Person%s%s\n    affiliation: Institute%s\n' "$author" "$cover_handle" "$author" ;;
           names) printf '  - name: Person%sPapadimitrakopoulos\n    affiliation: Institute%sWirtschaftswissenschaften\n' "$author" "$author" ;;
           *) printf '  - name: Person%s\n    affiliation: Institute%s of Applied Studies\n' "$author" "$author" ;;
         esac

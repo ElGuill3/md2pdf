@@ -174,9 +174,6 @@
   set heading(numbering: if config.section_numbering { "1.1" } else { none })
 
   let heading-size(level) = theme.heading-sizes.at(calc.min(level, 5) - 1)
-  // Space above and below each level, always closer to the text it introduces.
-  // Level one keeps part of its space inside, so it also clears the running header.
-  let heading-spacing = ((1, 1.1), (2.4, 1.1), (2.1, 1), (1.9, 0.9), (1.9, 0.9), (1.9, 0.9))
   let heading-colors = (accent, accent, accent-light, gray-mid, gray-mid, gray-mid)
 
   show heading.where(level: 1): it => {
@@ -237,13 +234,8 @@
     heading-content(it)
   }
 
-  show heading: it => {
-    let (above, below) = heading-spacing.at(calc.min(it.level, 6) - 1)
-    set block(above: above * theme.text-size, below: below * theme.text-size)
-    it
-  }
-
   // Outermost heading rule: no level may be stranded at the bottom of a page.
+  // The block keeps the spacing of Typst, wider above a heading than below it.
   show heading: it => block(width: 100%, sticky: true, it)
 
   show raw.where(block: false): it => {

@@ -145,7 +145,7 @@
 }
 
 // Title and subtitle. `wrap` draws what surrounds a title that is present.
-#let heading-text(config, titled, s, width, height, size, ink, soft, weight: "bold", style: "normal", wrap: it => it, gap: 28, extra: _ => none) = {
+#let heading-text(config, titled, s, width, height, size, ink, soft, weight: "bold", style: "normal", wrap: it => it, gap: 28, extra: _ => none, extra-word: _ => 0pt) = {
   let z = s.z
   let title(factor) = text(size: z(size * factor), weight: weight, fill: ink, config.title)
   // Scripts written without spaces can break anywhere, so only the rest counts.
@@ -162,8 +162,12 @@
     let cut = measure(text(hyphenate: true, body), width: width)
     line.width > width and cut.height < line.height * 1.5
   })
-  fit(width, height, words: longest, stuck: stuck, factor => {
-    let second = calc.min(1, factor * 1.5)
+  // The text below the title shrinks later than the title.
+  let second(factor) = calc.min(1, factor * 1.5)
+  let widest(factor) = calc.max(longest(factor), extra-word(second(factor)))
+  let blocked(factor) = stuck(factor) or extra-word(second(factor)) > width
+  fit(width, height, words: widest, stuck: blocked, factor => {
+    let second = second(factor)
     if titled { wrap(balanced(width, longest(factor), title(factor))) }
     if config.subtitle != "" {
       if titled { v(z(gap * second), weak: true) }
@@ -277,7 +281,8 @@
     } else { date }
   }
   at((s.x)(56), (s.y)(66), block(width: width, heading-text(
-    config, titled, s, width, (s.y)(270), 48, theme.colors.accent, soft-ink, extra: details,
+    config, titled, s, width, (s.y)(270), 48, theme.colors.accent, soft-ink,
+    extra: details, extra-word: factor => author-word(config, s, factor),
   )))
 }
 

@@ -118,7 +118,8 @@ page number; body furniture begins on the following page.
 Covers fill the whole sheet with color, so they use more ink, and a printer that
 cannot print to the edge leaves a white border. Long titles and author lists use
 smaller type to stay on the page; more than six authors run as one paragraph.
-The date is printed as written. Set `cover: false` to omit the page.
+The date is printed as written. Set `md2pdf.cover: false` to omit the
+page.
 
 ## Running Furniture
 
