@@ -2029,6 +2029,7 @@ pdftotext "$OUTPUT/arrows.pdf" "$elements/arrows.txt"
 assert_contains "typed arrows keep their characters" \
   "Prose a -> b => c <- d --> e <-> f." "$elements/arrows.txt"
 
+# shellcheck disable=SC2016 # The backticks are literal Markdown code.
 printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' \
   '  header: false' '  footer: false' '---' '' '- [ ]' '- [x]' '- [ ] Named' '- `[ ]`' \
   > "$elements/empty-task.md"
