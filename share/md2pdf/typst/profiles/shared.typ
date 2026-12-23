@@ -8,7 +8,7 @@
 )
 
 #let sans-fonts = (
-  "Inter",
+  "Liberation Sans",
   "Noto Sans",
   "Noto Sans CJK SC",
   "Noto Sans Arabic",
@@ -29,15 +29,16 @@
   accent: rgb("#1a3c6e"),
   accent-light: rgb("#2563a8"),
   accent-gold: rgb("#c2a24a"),
-  text-size: 10.5pt,
+  text-size: 11pt,
   code-size: 8.5pt,
   table-size: 9pt,
-  table-inset: (x: 4pt, y: 5pt),
-  paragraph-leading: 0.75em,
-  paragraph-spacing: 1.1em,
+  table-inset: (x: 6pt, y: 5pt),
+  paragraph-leading: 0.7em,
+  paragraph-spacing: 1.35em,
+  justify: true,
   heading-style: "general",
   // Levels one to five; level six repeats the last size.
-  heading-sizes: (18pt, 14pt, 12pt, 11pt, 10.5pt),
+  heading-sizes: (18pt, 14pt, 12pt, 11pt, 11pt),
   cover-style: "general",
   footnote-size: 9pt,
   equation-numbering: none,
@@ -65,6 +66,7 @@
   table-inset: table-inset,
   paragraph-leading: paragraph-leading,
   paragraph-spacing: paragraph-spacing,
+  justify: justify,
   heading-style: heading-style,
   heading-sizes: heading-sizes,
   cover-style: cover-style,

@@ -89,10 +89,10 @@ silently ignored.
 
 | Profile | Best for | Default character |
 |---|---|---|
-| `general` | Mixed prose, figures, code, and tables | Balanced serif body, cover, contents, unnumbered sections |
-| `technical` | Specifications and engineering notes | Compact sans body, dense tables, numbered sections |
-| `report` | Formal organizational reports | Strong cover, generous margins, numbered hierarchy |
-| `academic` | Papers, citations, equations, and notes | Restrained serif rhythm, numbered sections and equations |
+| `general` | Mixed prose, figures, code, and tables | Balanced sans body, cover, contents, unnumbered sections |
+| `technical` | Specifications and engineering notes | Compact ragged-right sans body, dense tables, numbered sections |
+| `report` | Formal organizational reports | Sans body, strong cover, generous margins, numbered hierarchy |
+| `academic` | Papers, citations, equations, and notes | Restrained serif rhythm, wide side margins, numbered sections and equations |
 
 CLI profile selection wins over YAML. Explicit YAML layout values then override
 the selected profile defaults. The full precedence and accepted schema are in

@@ -223,7 +223,7 @@
     legal: "us-legal",
   ).at(config.page.paper)
   set text(font: theme.fonts.body, size: theme.text-size, lang: typst-lang, hyphenate: true)
-  set par(justify: true, leading: theme.paragraph-leading, spacing: theme.paragraph-spacing)
+  set par(justify: theme.justify, leading: theme.paragraph-leading, spacing: theme.paragraph-spacing)
   set smartquote(enabled: true)
   set page(
     paper: paper-name,

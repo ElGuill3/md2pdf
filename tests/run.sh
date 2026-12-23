@@ -514,12 +514,12 @@ for profile in general technical report academic; do
     technical)
       assert_contains "Technical footer uses document-title semantics" \
         "Profile Reference" "$profile_last_page_text"
-      assert_contains "Technical numbers sections by default" "1. Architecture" "$profile_text"
+      assert_contains "Technical numbers sections by default" "1 Architecture" "$profile_text"
       ;;
     report)
       assert_contains "Report footer uses document-title semantics" \
         "Profile Reference" "$profile_last_page_text"
-      assert_contains "Report numbers sections by default" "1. Architecture" "$profile_text"
+      assert_contains "Report numbers sections by default" "1 Architecture" "$profile_text"
       ;;
     academic)
       assert_contains "Academic footer uses document-title semantics" \
@@ -699,7 +699,7 @@ for profile in general technical report academic; do
   fi
   assert_not_contains "$profile keeps TOC disabled" "Contents" "$TMP_ROOT/structure-$profile.txt"
   assert_not_contains "$profile keeps section numbering disabled" \
-    "1. Override heading" "$TMP_ROOT/structure-$profile.txt"
+    "1 Override heading" "$TMP_ROOT/structure-$profile.txt"
   assert_not_contains "$profile keeps default profile header disabled" \
     " · Structure Overrides" "$TMP_ROOT/structure-$profile.txt"
   if awk -F'"' '
@@ -1586,8 +1586,9 @@ for profile in general technical report academic; do
       if (level != 6) exit 1
       for (i = 2; i <= 4; i++) if (height[i] >= height[i - 1]) bad = 1
       if (height[5] > height[4] + 0.01 || height[6] > height[5] + 0.01) bad = 1
+      # Levels five and six are italic, so they are compared with each other.
       for (i = 2; i <= 6; i++) {
-        change = ratio[i] / ratio[1]
+        change = ratio[i] / ratio[i < 5 ? 1 : 5]
         if (change < 0.98 || change > 1.02) bad = 1
       }
       exit bad
@@ -1622,7 +1623,27 @@ for profile in general technical report academic; do
   else
     fail "$profile deepest headings share the level-four color"
   fi
+  if awk '
+    /<text .*Rank/ { level++; bold = /<b>/; italic = /<i>/
+      if (level < 5 ? !bold || italic : bold || !italic) bad = 1 }
+    END { exit bad || level != 6 }
+  ' "$elements/hierarchy.xml"; then
+    pass "$profile levels five and six are italic instead of bold"
+  else
+    fail "$profile levels five and six are italic instead of bold"
+  fi
 done
+# The loop ends with Academic. Glyphs take their color from a group, so a filled
+# path is a box or a rule; the rule under each title is the only one here.
+pdftocairo -svg "$OUTPUT/hierarchy.pdf" "$elements/hierarchy.svg"
+if awk '
+  /^<path fill-rule=/ { fills++; if (!/fill="rgb\(61\.1/) bad = 1 }
+  END { exit bad || fills != 1 }
+' "$elements/hierarchy.svg"; then
+  pass "academic level-one headings keep their rule without a fill"
+else
+  fail "academic level-one headings keep their rule without a fill"
+fi
 
 # A capital-only title makes the visible ink symmetric around its center.
 {
@@ -1666,7 +1687,11 @@ fi
     '  header: false' '  footer: false' '---' ''
   rhythm_word=0
   while [ "$rhythm_word" -lt 60 ]; do
-    printf 'rhythm '
+    case $((rhythm_word % 7)) in
+      0 | 3) printf 'rhythmically ' ;;
+      1 | 5) printf 'of ' ;;
+      *) printf 'rhythm ' ;;
+    esac
     rhythm_word=$((rhythm_word + 1))
   done
   printf '\n\nSecond paragraph.\n'
@@ -1681,11 +1706,42 @@ for profile in general technical report academic; do
       step = $4 - top; top = $4
     }
     />Second<\/word>/ { paragraph = step }
-    END { exit !(line > 0 && paragraph > line + 3) }
+    END { exit !(line > 0 && paragraph > line + 6) }
   ' "$elements/rhythm.html"; then
-    pass "$profile paragraphs are separated by more than their line spacing"
+    pass "$profile paragraphs are clearly separated"
   else
-    fail "$profile paragraphs are separated by more than their line spacing"
+    fail "$profile paragraphs are clearly separated"
+  fi
+  case $profile in
+    academic) side_margin=90 ;;
+    *) side_margin=70.86614173 ;;
+  esac
+  # A hyphen at the end of a justified line may hang a little into the margin.
+  if awk -F'"' -v margin="$side_margin" '
+    /<page / { width = $2 }
+    /<word / { if (left == "" || $2 < left) left = $2; if ($6 > right) right = $6 }
+    END { exit !(left > margin - 1 && left < margin + 1 && right < width - margin + 4) }
+  ' "$elements/rhythm.html"; then
+    pass "$profile text keeps its side margins"
+  else
+    fail "$profile text keeps its side margins"
+  fi
+  # Justified lines stretch their spaces; ragged lines keep the natural one, which
+  # the last line of the paragraph shows.
+  if awk -F'"' -v ragged="$([ "$profile" = technical ] && echo 1 || echo 0)" '
+    />Second<\/word>/ { exit }
+    /<word / {
+      if ($4 - top < 1 && top - $4 < 1) {
+        gap = $2 - right
+        if (gap > widest) widest = gap
+      }
+      top = $4; right = $6
+    }
+    END { stretched = widest > gap + 0.2; exit !(gap > 0 && stretched != ragged) }
+  ' "$elements/rhythm.html"; then
+    pass "$profile paragraphs use their alignment"
+  else
+    fail "$profile paragraphs use their alignment"
   fi
 done
 
@@ -1716,13 +1772,37 @@ if awk -F'"' '
 else
   fail "a quote follows its heading as closely as text plus its inset"
 fi
+run_status "academic block quote conversion succeeds" 0 \
+  "$CLI" --profile academic "$elements/quote.md" "$OUTPUT/quote-academic.pdf"
+for quote in quote quote-academic; do
+  pdffonts "$OUTPUT/$quote.pdf" > "$elements/$quote.fonts"
+  if awk 'NR > 2 { fonts++; if (tolower($1) ~ /italic|oblique/) bad = 1 }
+      END { exit bad || !fonts }' "$elements/$quote.fonts"; then
+    pass "$quote text is upright"
+  else
+    fail "$quote text is upright"
+  fi
+done
+pdftocairo -svg "$OUTPUT/quote-academic.pdf" "$elements/quote-academic.svg"
+assert_not_contains "academic block quotes have neither fill nor bar" \
+  '<path fill-rule=' "$elements/quote-academic.svg"
+pdftotext -bbox "$OUTPUT/quote-academic.pdf" "$elements/quote-academic.html"
+if awk -F'"' '
+  />Quoted<\/word>/ { quoted = $2 }
+  />Plain<\/word>/ { plain = $2 }
+  END { exit !(plain > 0 && quoted > plain + 9) }
+' "$elements/quote-academic.html"; then
+  pass "academic block quotes are indented"
+else
+  fail "academic block quotes are indented"
+fi
 
 {
   printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' \
     '  header: false' '  footer: false' '---' '' 'Sample prose.' '' \
-    '| Weight | Other |' '|:--|:--|' '| Weight | Sample |'
+    '| Weight | Other |' '|:--|:--|' '| Weight | Sample |' '| third | row |'
 } > "$elements/table.md"
-for profile in general:10.5 technical:10 report:10.5 academic:10.75; do
+for profile in general:11 technical:10.5 report:11 academic:11; do
   text_size=${profile#*:}
   profile=${profile%:*}
   run_status "$profile table typography conversion succeeds" 0 \
@@ -1739,6 +1819,29 @@ for profile in general:10.5 technical:10 report:10.5 academic:10.75; do
     pass "$profile table text is 9pt"
   else
     fail "$profile table text is 9pt"
+  fi
+  # The bold header word is the widest of its column, so it ends at the inset.
+  if awk -F'"' '
+    />Weight<\/word>/ && !right { right = $6 }
+    />Other<\/word>/ { left = $2 }
+    END { exit !(right > 0 && left - right > 9.5) }
+  ' "$elements/table.html"; then
+    pass "$profile table columns are clearly separated"
+  else
+    fail "$profile table columns are clearly separated"
+  fi
+  pdftocairo -svg "$OUTPUT/table-$profile.pdf" "$elements/table-$profile.svg"
+  # Only the header row may have a fill, and Academic has none: its black paths
+  # are the outer rules. No line may be vertical.
+  if awk -v profile="$profile" '
+    /^<path fill-rule=/ && !/fill="rgb\(0%/ { fills++; if (!/fill="rgb\(94\.1/) bad = 1 }
+    /stroke-width=/ { split(substr($0, index($0, " d=\"M ") + 6), point, " ")
+      lines++; if (point[4] - point[1] < 5) bad = 1 }
+    END { exit bad || !lines || (profile == "academic" ? fills > 0 : !fills) }
+  ' "$elements/table-$profile.svg"; then
+    pass "$profile table has horizontal lines and no fill in its body rows"
+  else
+    fail "$profile table has horizontal lines and no fill in its body rows"
   fi
 done
 # Typst embeds Libertinus Serif, so Academic always has a real bold face.
@@ -1994,8 +2097,8 @@ for profile in technical report academic; do
   pdftotext -layout "$OUTPUT/unnumbered.pdf" - | sed 's/^ *//; s/  */ /g' \
     > "$elements/unnumbered.txt"
   if [ "$(grep -Ec '^Plain[1-6]$' "$elements/unnumbered.txt")" -eq 6 ] &&
-     grep -Fx '1. Counted' "$elements/unnumbered.txt" >/dev/null &&
-     grep -Fx '1.1. Nested' "$elements/unnumbered.txt" >/dev/null; then
+     grep -Fx '1 Counted' "$elements/unnumbered.txt" >/dev/null &&
+     grep -Fx '1.1 Nested' "$elements/unnumbered.txt" >/dev/null; then
     pass "$profile unnumbered headings print no number at any level"
   else
     fail "$profile unnumbered headings print no number at any level"
@@ -2109,6 +2212,46 @@ if awk -F'"' '
 else
   fail "every row of a multi-row table header is bold"
 fi
+# A rule is a stroked path, whose transform ends with the vertical position, or a
+# thin filled one, whose corners give its height.
+for table in table-academic header-rows; do
+  pdftocairo -svg "$OUTPUT/$table.pdf" - | awk '
+    /stroke-width=/ {
+      match($0, /stroke-width="[0-9.]+"/)
+      width = substr($0, RSTART + 14, RLENGTH - 15)
+      match($0, /matrix\([^)]*\)/)
+      count = split(substr($0, RSTART + 7, RLENGTH - 8), matrix, /, */)
+      print matrix[count], width
+    }
+    /^<path fill-rule=/ {
+      count = split(substr($0, index($0, " d=\"M ") + 6), point, " ")
+      low = high = point[2]
+      for (i = 5; i <= count && i <= 11; i += 3) {
+        if (point[i] < low) low = point[i]
+        if (point[i] > high) high = point[i]
+      }
+      printf "%s %.1f\n", low, high - low
+    }
+  ' | sort -n > "$elements/$table.rules"
+done
+if [ "$(awk '{ printf "%s ", $2 }' "$elements/table-academic.rules")" = "0.8 0.5 0.8 " ]; then
+  pass "academic tables have exactly three rules"
+else
+  fail "academic tables have exactly three rules"
+fi
+pdftotext -bbox "$OUTPUT/header-rows.pdf" "$elements/header-rows.html"
+if awk -F'"' '
+  FNR == NR { if (/>Weight<\/word>/) top[++words] = $4; next }
+  # The page header and footer have rules of the same width.
+  { split($0, field, " ")
+    if (field[2] == 0.5 && field[1] > top[1] && field[1] < top[3] + 20) {
+      rule = field[1]; rules++ } }
+  END { exit !(rules == 1 && rule > top[2] && rule < top[3] + 3) }
+' "$elements/header-rows.html" "$elements/header-rows.rules"; then
+  pass "the inner academic rule follows the last header row"
+else
+  fail "the inner academic rule follows the last header row"
+fi
 # An alert in a deep list is much narrower, and so taller, than on the full page.
 {
   printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' '---' ''
@@ -2139,6 +2282,81 @@ if awk -F'"' '
 else
   fail "deeply nested alerts keep all their text inside the page body"
 fi
+
+{
+  printf '%s\n' '---' 'md2pdf:' '  cover: false' '  toc: false' \
+    '  header: false' '  footer: false' '---' '' 'Reference.[^1]' '' \
+    '| Key | Value |' '|:--|:--|' '| a | b |' '' ': Tablecap words' '' \
+    '![Imagecap words](mark.svg)' '' \
+    '> [!NOTE]' '> Alertbody words.' ''
+  printf '[^1]: NOTESTART'
+  note_word=0
+  # Too short to hyphenate, so every line starts with a whole word.
+  while [ "$note_word" -lt 120 ]; do
+    printf ' note'
+    note_word=$((note_word + 1))
+  done
+  printf '\n\n    NOTEAGAIN\n'
+} > "$elements/labels.md"
+cp "$SOURCE/assets/mark.svg" "$elements/"
+for profile in general technical report academic; do
+  run_status "$profile label conversion succeeds" 0 \
+    "$CLI" --profile "$profile" "$elements/labels.md" "$OUTPUT/labels.pdf"
+  pdftotext -bbox "$OUTPUT/labels.pdf" "$elements/labels.html"
+  pdftohtml -xml -hidden -i "$OUTPUT/labels.pdf" "$elements/labels" >/dev/null 2>&1
+  if grep -E '<b>Table[^<]*1: ?</b>' "$elements/labels.xml" >/dev/null &&
+     grep -E '<b>Figure[^<]*1: ?</b>' "$elements/labels.xml" >/dev/null &&
+     ! grep -E '<b>[^/]*(Table|Image)cap' "$elements/labels.xml" >/dev/null; then
+    pass "$profile caption labels are bold"
+  else
+    fail "$profile caption labels are bold"
+  fi
+  # The space inside the caption text is the reference for the one before it.
+  if awk -F'"' '
+    />1:<\/word>/ { label = $6 }
+    />(Table|Image)cap<\/word>/ { before = $2 - label; end = $6 }
+    />words<\/word>/ && end { space = $2 - end; captions++; end = 0
+      if (before < space * 0.7 || before > space * 1.4) bad = 1 }
+    END { exit bad || captions != 2 }
+  ' "$elements/labels.html"; then
+    pass "$profile caption labels are followed by one space"
+  else
+    fail "$profile caption labels are followed by one space"
+  fi
+  if awk -F'"' '
+    />Note<\/word>/ { label = $8 }
+    />Alertbody<\/word>/ { gap = $4 - label; found = 1 }
+    END { exit !(found && gap > 0 && gap < 6) }
+  ' "$elements/labels.html"; then
+    pass "$profile alert labels sit close to their text"
+  else
+    fail "$profile alert labels sit close to their text"
+  fi
+  if awk -F'"' '
+    function near(value) { return value - left < 0.5 && left - value < 0.5 }
+    />1<\/word>/ { number = $6 }
+    />NOTESTART<\/word>/ { left = $2; top = $4; gap = left - number }
+    />note<\/word>/ && $4 > top + 1 { top = $4; lines++; if (!near($2)) bad = 1 }
+    />NOTEAGAIN<\/word>/ { again = near($2) }
+    END { exit bad || !(number > 0 && gap > 2 && gap < 9 && lines && again) }
+  ' "$elements/labels.html"; then
+    pass "$profile footnotes hang from their number"
+  else
+    fail "$profile footnotes hang from their number"
+  fi
+  if awk -F'"' '
+    /#1">1 ?<\/a>/ { link[++links] = $2 }
+    /NOTESTART/ { note = $2 }
+    END {
+      for (i = 1; i <= links; i++) if (note - link[i] < 12 && link[i] - note < 12) back++
+      exit back != 1
+    }
+  ' "$elements/labels.xml"; then
+    pass "$profile footnote numbers link back to their reference"
+  else
+    fail "$profile footnote numbers link back to their reference"
+  fi
+done
 # --- End element rendering ---
 
 run_status "wide table conversion succeeds" 0 \
@@ -2174,7 +2392,7 @@ typst fonts > "$TMP_ROOT/typst-fonts.txt"
 for profile in general technical report academic; do
   case $profile in
     academic) body_font="Libertinus Serif" ;;
-    *) body_font=Inter ;;
+    *) body_font="Liberation Sans" ;;
   esac
   run_status "$profile missing preferred fonts use fallbacks" 0 \
     env PATH="$typst_proxy_bin:$PATH" MD2PDF_REAL_TYPST="$real_typst" \

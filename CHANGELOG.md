@@ -15,18 +15,30 @@ All notable changes to this project are documented here.
 
 ### Changed
 
-- General, technical, and report documents use Inter, with Noto Sans as the first
-  fallback; code uses JetBrains Mono. Academic keeps Libertinus Serif. Hosts
-  without the new fonts get a warning and the fallback.
+- General, technical, and report documents use Liberation Sans, which has the
+  metrics of Arial, with Noto Sans as the first fallback; code uses JetBrains
+  Mono. Academic keeps Libertinus Serif. Hosts without the new fonts get a
+  warning and the fallback.
+- Body text is 11pt, and 10.5pt in technical documents, whose lines are now
+  ragged right.
+- Technical and academic pages have wider side margins, which shorten their
+  lines.
 - Code blocks use a light background, a thin border, and syntax colors that keep
   at least 4.5:1 contrast.
 - Tables and alerts that take up to 80% of a page are no longer split across
   pages.
 - Heading sizes descend evenly in every profile, without uppercase or tracking,
-  and headings sit closer to the text they introduce.
-- Technical and academic paragraphs have more space between them.
-- Block quotes drop the decorative mark and keep the bar and pale fill.
-- Table text is 9pt in every profile, with a bold header row.
+  and headings sit closer to the text they introduce. Levels five and six are
+  italic, and academic level-one headings keep only their rule.
+- Section numbers have no final dot: `1.1` instead of `1.1.`.
+- Paragraphs have more space between them in every profile.
+- Block quotes are upright and drop the decorative mark. They keep the bar and
+  pale fill, except in academic documents, which only indent them.
+- Table text is 9pt in every profile, with a bold header row, more space between
+  columns, and no alternating row fill. Academic tables have three rules and no
+  fill.
+- Caption labels are bold, and alert labels sit closer to their text.
+- Footnotes hang from their number.
 - Definition terms stand above their indented definitions.
 - Task list items show only their checkbox, and nested bullets use `•`, `–`,
   and `·`.
