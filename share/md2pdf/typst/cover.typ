@@ -174,8 +174,19 @@
   )
 }
 
+// The widest word of all names and affiliations, which must not be cut.
+#let author-word(config, s, factor, names: 14, places: 12, weight: "bold") = {
+  let widest(value, size, weight) = calc.max(0pt, ..value.split().map(word => {
+    measure(text(size: (s.z)(size * factor), weight: weight, word)).width
+  }))
+  calc.max(0pt, ..config.authors.map(author => calc.max(
+    widest(author.name, names, weight),
+    widest(author.affiliation, places, "regular"),
+  )))
+}
+
 // Few authors stand in columns; more than six run as one paragraph.
-#let author-list(config, s, factor, ink, soft, names: 14, places: 12, weight: "bold", centered: false) = {
+#let author-list(config, s, factor, width, ink, soft, names: 14, places: 12, weight: "bold", centered: false) = {
   let authors = config.authors
   if authors.len() == 0 { return none }
   if authors.len() > 6 {
@@ -184,10 +195,16 @@
       if author.affiliation != "" [ (#author.affiliation)]
     }).join(", "))
   }
-  let columns = if authors.len() == 4 { 2 } else { calc.min(authors.len(), 3) }
+  let gutter = (s.z)(16 * factor)
+  let word = author-word(config, s, factor, names: names, places: places, weight: weight)
+  let most = if authors.len() == 4 { 2 } else { calc.min(authors.len(), 3) }
+  let columns = range(most, 1, step: -1).find(count => {
+    count * word + (count - 1) * gutter <= width
+  })
+  if columns == none { columns = 1 }
   stack(spacing: (s.z)(12 * factor), ..authors.chunks(columns).map(row => grid(
     columns: (1fr,) * if centered { row.len() } else { columns },
-    column-gutter: (s.z)(16 * factor),
+    column-gutter: gutter,
     ..row.map(author => author-text(
       author, s, factor, ink, soft, names: names, places: places, weight: weight,
     )),
@@ -201,11 +218,13 @@
   at((s.x)(start), (s.y)(742), block(width: width, {
     line(length: 100%, stroke: (s.z)(0.9) + rule)
     v((s.z)(11), weak: true)
-    fit(width, (s.y)(68), factor => grid(
+    let date(factor) = text(size: (s.z)(14 * factor), fill: theme.colors.accent, config.date)
+    let taken(factor) = (s.z)(20) + measure(date(factor)).width
+    fit(width, (s.y)(68), words: factor => author-word(config, s, factor) + taken(factor), factor => grid(
       columns: (1fr, auto),
       column-gutter: (s.z)(20),
-      author-list(config, s, factor, theme.colors.accent, soft-ink),
-      text(size: (s.z)(14 * factor), fill: theme.colors.accent, config.date),
+      author-list(config, s, factor, width - taken(factor), theme.colors.accent, soft-ink),
+      date(factor),
     ))
   }))
 }
@@ -244,7 +263,7 @@
     if config.authors.len() == 1 {
       author-text(config.authors.first(), s, factor, ink, soft-ink, suffix: config.date)
     } else if config.authors.len() > 1 {
-      author-list(config, s, factor, ink, soft-ink)
+      author-list(config, s, factor, width, ink, soft-ink)
       v((s.z)(14 * factor), weak: true)
       date
     } else { date }
@@ -265,10 +284,12 @@
     wrap: title => stack(spacing: (s.z)(26), rule, align(center, title), rule),
   ))))
   if config.authors.len() == 0 and config.date == "" { return }
-  place(bottom + left, dx: (s.x)(88), dy: -(s.y)(92), block(width: width, align(center, fit(width, (s.y)(150), factor => {
+  place(bottom + left, dx: (s.x)(88), dy: -(s.y)(92), block(width: width, align(center, fit(width, (s.y)(150), words: factor => author-word(
+    config, s, factor, names: 17, places: 13, weight: "regular",
+  ), factor => {
     if config.authors.len() > 0 {
       author-list(
-        config, s, factor, cream, muted,
+        config, s, factor, width, cream, muted,
         names: 17, places: 13, weight: "regular", centered: true,
       )
     }

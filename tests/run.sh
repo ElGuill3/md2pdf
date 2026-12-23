@@ -1672,7 +1672,7 @@ fi
 # Crowded covers: all metadata stays on the first page, apart from each other.
 cover_title='Editorial design for multilingual document systems: criteria for layout, legibility, and maintenance over the long term'
 cover_word=Electroencephalographicallyinterdisciplinaryoverspecialization
-for cover_case in long:4 crowd:20 word:1; do
+for cover_case in long:4 crowd:20 word:1 names:2 names:3 names:5 names:6; do
   cover_authors=${cover_case#*:}
   cover_case=${cover_case%:*}
   for cover_page in a4:portrait a5:landscape legal:portrait; do
@@ -1685,14 +1685,18 @@ for cover_case in long:4 crowd:20 word:1; do
       printf '%s\n' 'subtitle: A long guide for teams that publish in several languages, with examples and known limits' 'author:'
       author=1
       while [ "$author" -le "$cover_authors" ]; do
-        printf '  - name: Person%s\n    affiliation: Institute%s of Applied Studies\n' "$author" "$author"
+        # Long names must not reach the next author.
+        case $cover_case in
+          names) printf '  - name: Person%sPapadimitrakopoulos\n    affiliation: Institute%sWirtschaftswissenschaften\n' "$author" "$author" ;;
+          *) printf '  - name: Person%s\n    affiliation: Institute%s of Applied Studies\n' "$author" "$author" ;;
+        esac
         author=$((author + 1))
       done
       printf '%s\n' 'date: 2026-01-01' 'md2pdf:' '  toc: false' \
         "  page: {paper: ${cover_page%:*}, orientation: ${cover_page#*:}}" '---' '' 'BODY'
     } > "$elements/cover.md"
     for profile in general technical report academic; do
-      cover_name="$profile $cover_case cover on $cover_page"
+      cover_name="$profile $cover_case cover with $cover_authors authors on $cover_page"
       run_status "$cover_name conversion succeeds" 0 \
         "$CLI" --profile "$profile" "$elements/cover.md" "$OUTPUT/cover.pdf"
       pdftotext -f 1 -l 1 -bbox "$OUTPUT/cover.pdf" "$elements/cover.html"
