@@ -4,6 +4,13 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-23
+
+Existing documents keep working with the same options and front matter, but they
+look different and paginate differently when converted again. General and report
+documents change from a serif to a sans-serif font. Covers now fill the sheet with
+color, which uses more ink; set `md2pdf.cover: false` to omit them.
+
 ### Added
 
 - `tests/lint.sh` checks shell syntax, executable modes, ShellCheck findings,
@@ -37,7 +44,8 @@ All notable changes to this project are documented here.
 - Table text is 9pt in every profile, with a bold header row, more space between
   columns, and no alternating row fill. Academic tables have three rules and no
   fill.
-- Caption labels are bold, and alert labels sit closer to their text.
+- Caption labels are bold, and caption text is upright outside academic documents.
+  Alert labels sit closer to their text.
 - Footnotes hang from their number.
 - Definition terms stand above their indented definitions.
 - Task list items show only their checkbox, and nested bullets use `•`, `–`,
@@ -53,6 +61,8 @@ All notable changes to this project are documented here.
   `main`, tag, and manual run completes.
 - CI jobs have time limits, actions are pinned to full commit SHAs, and
   `tests/lint.sh` rejects unpinned actions.
+- Product identity now reports `0.4.0`, and the installer safely upgrades
+  matching managed `0.3.0`, `0.2.0`, and `0.1.0` installations.
 
 ### Fixed
 
@@ -62,8 +72,10 @@ All notable changes to this project are documented here.
   that needs its own landscape page.
 - Typed arrows such as `->` keep their characters in prose instead of becoming
   symbols in fonts with contextual alternates.
-- The running header rule no longer touches its text, and the contents page
-  title is not repeated in running headers.
+- Headings marked `{.unnumbered}` no longer print a number.
+- The running header rule no longer touches its text. The contents page shows a
+  running header only when `header.text` is set, and its title no longer appears in
+  the headers of later pages.
 
 ## [0.3.0] - 2026-08-10
 

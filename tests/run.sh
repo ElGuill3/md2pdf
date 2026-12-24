@@ -121,24 +121,13 @@ portable_mode() {
   stat -f '%Lp' "$1" 2>/dev/null
 }
 
-create_legacy_launcher() {
-  awk '
-    $0 == "VERSION=0.3.0" { print "VERSION=0.1.0"; next }
+# Writes to $1 the current launcher as release $2 identified itself.
+create_managed_launcher() {
+  awk -v version="$2" '
+    $0 == "VERSION=0.4.0" { print "VERSION=" version; next }
     /^INSTALL_SIGNATURE=/ {
       quote = sprintf("%c", 39)
-      print "INSTALL_SIGNATURE=" quote "md2pdf-public-launcher-0.1.0" quote
-      next
-    }
-    { print }
-  ' "$CLI" > "$1" && chmod 755 "$1"
-}
-
-create_previous_launcher() {
-  awk '
-    $0 == "VERSION=0.3.0" { print "VERSION=0.2.0"; next }
-    /^INSTALL_SIGNATURE=/ {
-      quote = sprintf("%c", 39)
-      print "INSTALL_SIGNATURE=" quote "md2pdf-public-launcher-0.2.0" quote
+      print "INSTALL_SIGNATURE=" quote "md2pdf-public-launcher-" version quote
       next
     }
     { print }
@@ -232,7 +221,7 @@ if [ "${MD2PDF_TEST_PROGRESS_ONLY:-0}" = 1 ]; then
 fi
 
 run_status "version exits successfully" 0 "$CLI" --version
-assert_contains "version is stable" "md2pdf 0.3.0" "$last_stdout"
+assert_contains "version is stable" "md2pdf 0.4.0" "$last_stdout"
 run_status "unknown option is rejected" 2 "$CLI" --unknown
 assert_contains "unknown option diagnostic is stable" "md2pdf: unknown option: --unknown" "$last_stderr"
 run_status "invalid profile is rejected" 2 "$CLI" --profile invalid "$SOURCE/simple.md"
@@ -2540,39 +2529,26 @@ run_status "default XDG installation dry-run succeeds" 0 \
   env HOME="$install_home" XDG_BIN_HOME="$install_bin" XDG_DATA_HOME="$install_data" \
     "$ROOT/install.sh" --dry-run
 assert_contains "installation dry-run reports version" \
-  "Would install md2pdf 0.3.0" "$last_stdout"
+  "Would install md2pdf 0.4.0" "$last_stdout"
 assert_absent "installation dry-run creates no launcher" "$install_bin/md2pdf"
 assert_absent "installation dry-run creates no runtime" "$install_data/md2pdf"
 
-previous_prefix=$TMP_ROOT/previous-prefix
-mkdir -p "$previous_prefix/bin" "$previous_prefix/share/md2pdf"
-create_previous_launcher "$previous_prefix/bin/md2pdf"
-printf '%s\n%s\n%s\n' 'md2pdf-install 0.2.0' \
-  "bin=$previous_prefix/bin/md2pdf" "data=$previous_prefix/share/md2pdf" \
-  > "$previous_prefix/share/md2pdf/.install-manifest"
-run_status "managed 0.2.0 installation upgrades to 0.3.0" 0 \
-  "$ROOT/install.sh" --prefix "$previous_prefix"
-run_status "upgraded previous launcher reports version 0.3.0" 0 \
-  "$previous_prefix/bin/md2pdf" --version
-assert_contains "upgraded previous launcher uses the public version" \
-  "md2pdf 0.3.0" "$last_stdout"
-assert_contains "upgraded previous marker records version 0.3.0" \
-  "md2pdf-install 0.3.0" "$previous_prefix/share/md2pdf/.install-manifest"
-
-legacy_prefix=$TMP_ROOT/legacy-prefix
-mkdir -p "$legacy_prefix/bin" "$legacy_prefix/share/md2pdf"
-create_legacy_launcher "$legacy_prefix/bin/md2pdf"
-printf '%s\n%s\n%s\n' 'md2pdf-install 0.1.0' \
-  "bin=$legacy_prefix/bin/md2pdf" "data=$legacy_prefix/share/md2pdf" \
-  > "$legacy_prefix/share/md2pdf/.install-manifest"
-run_status "managed 0.1.0 installation upgrades to 0.3.0" 0 \
-  "$ROOT/install.sh" --prefix "$legacy_prefix"
-run_status "upgraded legacy launcher reports version 0.3.0" 0 \
-  "$legacy_prefix/bin/md2pdf" --version
-assert_contains "upgraded legacy launcher uses the public version" \
-  "md2pdf 0.3.0" "$last_stdout"
-assert_contains "upgraded legacy marker records version 0.3.0" \
-  "md2pdf-install 0.3.0" "$legacy_prefix/share/md2pdf/.install-manifest"
+for managed_version in 0.3.0 0.2.0 0.1.0; do
+  managed_prefix=$TMP_ROOT/managed-$managed_version-prefix
+  mkdir -p "$managed_prefix/bin" "$managed_prefix/share/md2pdf"
+  create_managed_launcher "$managed_prefix/bin/md2pdf" "$managed_version"
+  printf '%s\n%s\n%s\n' "md2pdf-install $managed_version" \
+    "bin=$managed_prefix/bin/md2pdf" "data=$managed_prefix/share/md2pdf" \
+    > "$managed_prefix/share/md2pdf/.install-manifest"
+  run_status "managed $managed_version installation upgrades to 0.4.0" 0 \
+    "$ROOT/install.sh" --prefix "$managed_prefix"
+  run_status "upgraded $managed_version launcher reports version 0.4.0" 0 \
+    "$managed_prefix/bin/md2pdf" --version
+  assert_contains "upgraded $managed_version launcher uses the public version" \
+    "md2pdf 0.4.0" "$last_stdout"
+  assert_contains "upgraded $managed_version marker records version 0.4.0" \
+    "md2pdf-install 0.4.0" "$managed_prefix/share/md2pdf/.install-manifest"
+done
 
 mismatched_legacy_prefix=$TMP_ROOT/mismatched-legacy-prefix
 mkdir -p "$mismatched_legacy_prefix/bin" "$mismatched_legacy_prefix/share/md2pdf"
@@ -2583,7 +2559,7 @@ printf '%s\n%s\n%s\n' 'md2pdf-install 0.1.0' \
   > "$mismatched_legacy_prefix/share/md2pdf/.install-manifest"
 cp "$mismatched_legacy_prefix/bin/md2pdf" "$TMP_ROOT/mismatched-launcher.expected"
 cp "$mismatched_legacy_prefix/share/md2pdf/.install-manifest" "$TMP_ROOT/mismatched-marker.expected"
-run_status "legacy marker with a 0.3.0 launcher is refused" 1 \
+run_status "legacy marker with a 0.4.0 launcher is refused" 1 \
   "$ROOT/install.sh" --prefix "$mismatched_legacy_prefix"
 assert_contains "mismatched legacy ownership reports an unmanaged launcher" \
   "refusing to replace an unmanaged launcher" "$last_stderr"
@@ -2596,7 +2572,7 @@ fi
 
 malformed_legacy_prefix=$TMP_ROOT/malformed-legacy-prefix
 mkdir -p "$malformed_legacy_prefix/bin" "$malformed_legacy_prefix/share/md2pdf"
-create_legacy_launcher "$malformed_legacy_prefix/bin/md2pdf"
+create_managed_launcher "$malformed_legacy_prefix/bin/md2pdf" 0.1.0
 printf '%s\n%s\n%s\n%s\n' 'md2pdf-install 0.1.0' \
   "bin=$malformed_legacy_prefix/bin/md2pdf" \
   "data=$malformed_legacy_prefix/share/md2pdf" 'unexpected=entry' \
@@ -2619,8 +2595,8 @@ run_status "default XDG installation succeeds" 0 \
     "$ROOT/install.sh"
 installed_cli=$install_bin/md2pdf
 installed_data=$install_data/md2pdf
-run_status "installed launcher reports version 0.3.0" 0 "$installed_cli" --version
-assert_contains "installed launcher version is stable" "md2pdf 0.3.0" "$last_stdout"
+run_status "installed launcher reports version 0.4.0" 0 "$installed_cli" --version
+assert_contains "installed launcher version is stable" "md2pdf 0.4.0" "$last_stdout"
 if [ -x "$installed_cli" ] && [ -x "$installed_data/uninstall.sh" ]; then
   pass "installation preserves launcher and uninstaller executable modes"
 else
@@ -2729,7 +2705,7 @@ run_status "custom prefix with repeated separator installs" 0 \
   env HOME="$install_home" "$ROOT/install.sh" --prefix "$install_prefix_input"
 run_status "custom prefix launcher reports version" 0 \
   "$install_prefix/bin/md2pdf" --version
-assert_contains "custom prefix uses the public version" "md2pdf 0.3.0" "$last_stdout"
+assert_contains "custom prefix uses the public version" "md2pdf 0.4.0" "$last_stdout"
 run_status "custom prefix uninstallation succeeds" 0 \
   env HOME="$install_home" "$install_prefix/share/md2pdf/uninstall.sh" \
     --prefix "$install_prefix"
@@ -2832,7 +2808,7 @@ assert_contains "undocumented help option fails the help check" \
   "not ok - help options are documented in README.md" "$docs_stderr"
 
 docs_fixture
-sed 's/^VERSION=0\.3\.0$/VERSION=9.9.9/' "$ROOT/install.sh" > "$docs_root/install.sh"
+sed 's/^VERSION=0\.4\.0$/VERSION=9.9.9/' "$ROOT/install.sh" > "$docs_root/install.sh"
 printf 'Upgrade from md2pdf 0.2.0.\n' >> "$docs_root/docs/compatibility.md"
 docs_line=$(wc -l < "$docs_root/docs/compatibility.md" | tr -d ' ')
 run_status "documentation checks reject disagreeing versions" 1 \
@@ -2840,12 +2816,12 @@ run_status "documentation checks reject disagreeing versions" 1 \
 docs_stdout=$last_stdout
 docs_stderr=$last_stderr
 assert_contains "version mismatch names the surface" \
-  "  install.sh does not contain VERSION=0.3.0" "$docs_stderr"
+  "  install.sh does not contain VERSION=0.4.0" "$docs_stderr"
 assert_contains "stale version mention is located" \
   "  stale version: docs/compatibility.md:$docs_line:Upgrade from md2pdf 0.2.0." \
   "$docs_stderr"
 assert_contains "version mismatch fails the version check" \
-  "not ok - version surfaces agree with md2pdf 0.3.0" "$docs_stderr"
+  "not ok - version surfaces agree with md2pdf 0.4.0" "$docs_stderr"
 
 non_git_root=$TMP_ROOT/non-git-copy
 mkdir -p "$non_git_root"
