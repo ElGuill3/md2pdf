@@ -1,6 +1,6 @@
 # Know what will render consistently
 
-`md2pdf 0.3.0` supports current Linux and macOS systems with POSIX `sh`, Pandoc
+`md2pdf 0.4.0` supports current Linux and macOS systems with POSIX `sh`, Pandoc
 3.8, Typst 0.15, and curl for HTTPS images. Poppler is needed only for the test
 suite and visual inspection.
 
@@ -49,18 +49,28 @@ Fonts are resolved in a fixed order, but they are not bundled.
 
 | Use | Preferred | Ordered fallbacks |
 |---|---|---|
-| General/report/academic body | Libertinus Serif | Noto Serif, Noto Serif CJK SC, Noto Naskh Arabic, Noto Serif Hebrew, Noto Sans Symbols 2 |
-| Technical body | Noto Sans | Noto Sans CJK SC, Noto Sans Arabic, Noto Sans Hebrew, Noto Sans Symbols 2 |
-| Code | IosevkaTerm NF | Noto Sans Mono, Noto Sans Mono CJK SC, DejaVu Sans Mono |
+| Academic body | Libertinus Serif | Noto Serif, Noto Serif CJK SC, Noto Naskh Arabic, Noto Serif Hebrew, Noto Sans Symbols 2 |
+| General/technical/report body | Liberation Sans | Noto Sans, Noto Sans CJK SC, Noto Sans Arabic, Noto Sans Hebrew, Noto Sans Symbols 2 |
+| Code | JetBrains Mono | Noto Sans Mono, Noto Sans Mono CJK SC, DejaVu Sans Mono |
+
+Liberation Sans has the metrics of Arial, so text takes the same space in both.
+Typst embeds Libertinus Serif and DejaVu Sans Mono. Install the other preferred
+families from the system packages:
+
+| Host | Command |
+|---|---|
+| Fedora | `sudo dnf install liberation-sans-fonts jetbrains-mono-fonts` |
+| Ubuntu | `sudo apt install fonts-liberation fonts-jetbrains-mono` |
+| macOS | `brew install --cask font-liberation font-jetbrains-mono` |
 
 Run `typst fonts` to inspect the current host. Before every conversion, `md2pdf`
 checks the profile's preferred body family and the preferred code family. A
 missing preferred family emits a warning and the ordered fallback remains in
 effect. Typst missing-glyph warnings are also preserved on successful builds.
 
-The verified Linux development host provides Libertinus Serif, Noto Sans,
-IosevkaTerm NF, the listed Noto script fallbacks, and DejaVu Sans Mono. Other
-hosts can render successfully with fallbacks, but identical pagination and PDF
+CI installs Liberation Sans, JetBrains Mono, and the Noto fallbacks on Ubuntu
+and macOS.
+Other hosts can render successfully with fallbacks, but identical pagination and PDF
 bytes require the same font files and tool versions.
 
 ## Network Trust Boundary

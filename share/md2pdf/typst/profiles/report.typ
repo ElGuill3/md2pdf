@@ -7,9 +7,9 @@
   accent-light: rgb("#315b82"),
   accent-gold: rgb("#b08d35"),
   text-size: 11pt,
-  table-size: 8.25pt,
-  paragraph-leading: 0.78em,
-  paragraph-spacing: 1.2em,
+  paragraph-leading: 0.74em,
+  paragraph-spacing: 1.4em,
   heading-style: "report",
+  heading-sizes: (19pt, 14pt, 12pt, 11pt, 11pt),
   cover-style: "report",
 )

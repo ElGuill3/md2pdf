@@ -44,7 +44,7 @@ md2pdf --profile technical --output build/notes.pdf notes.md
 | `-o FILE`, `--output FILE` | Writes the PDF to `FILE`. |
 | `--profile NAME` | Selects `general`, `technical`, `report`, or `academic`. |
 | `-q`, `--quiet` | Suppresses progress and the final success line; warnings and errors remain visible. |
-| `--version` | Prints `md2pdf 0.3.0`. |
+| `--version` | Prints `md2pdf 0.4.0`. |
 | `-h`, `--help` | Prints usage and exit codes. |
 
 `md2pdf INPUT OUTPUT` remains available as a positional compatibility form. Do
@@ -89,10 +89,10 @@ silently ignored.
 
 | Profile | Best for | Default character |
 |---|---|---|
-| `general` | Mixed prose, figures, code, and tables | Balanced serif body, cover, contents, unnumbered sections |
-| `technical` | Specifications and engineering notes | Compact sans body, dense tables, numbered sections |
-| `report` | Formal organizational reports | Strong cover, generous margins, numbered hierarchy |
-| `academic` | Papers, citations, equations, and notes | Restrained serif rhythm, numbered sections and equations |
+| `general` | Mixed prose, figures, code, and tables | Balanced sans body, cover, contents, unnumbered sections |
+| `technical` | Specifications and engineering notes | Compact ragged-right sans body, dense tables, numbered sections |
+| `report` | Formal organizational reports | Sans body, strong cover, generous margins, numbered hierarchy |
+| `academic` | Papers, citations, equations, and notes | Restrained serif rhythm, wide side margins, numbered sections and equations |
 
 CLI profile selection wins over YAML. Explicit YAML layout values then override
 the selected profile defaults. The full precedence and accepted schema are in
@@ -230,7 +230,7 @@ access is available, or enforce network isolation outside `md2pdf`.
 
 ## Compatibility And Limits
 
-`md2pdf 0.3.0` targets current Linux and macOS releases with POSIX `sh`. Windows
+`md2pdf 0.4.0` targets current Linux and macOS releases with POSIX `sh`. Windows
 is not supported. Fonts are not bundled, so identical bytes and line breaks
 require matching font installations. Preferred families and deterministic
 fallback order are documented in [Compatibility](docs/compatibility.md), and a

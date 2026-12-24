@@ -12,8 +12,8 @@ local profiles = {
       margins = {
         top = 56.69291339,
         bottom = 56.69291339,
-        left = 51.02362205,
-        right = 51.02362205,
+        left = 70.86614173,
+        right = 70.86614173,
       },
     },
     cover = true,
@@ -38,8 +38,8 @@ local profiles = {
       margins = {
         top = 70.86614173,
         bottom = 70.86614173,
-        left = 68.03149606,
-        right = 68.03149606,
+        left = 90,
+        right = 90,
       },
     },
     cover = true,
@@ -525,13 +525,13 @@ local function write_config(config)
   handle:write(contents)
   handle:close()
 
-  local preferred_body = config.profile == "technical" and
-    "Noto Sans" or "Libertinus Serif"
+  local preferred_body = config.profile == "academic" and
+    "Libertinus Serif" or "Liberation Sans"
   local fonts, font_message = io.open(stage_dir .. "/preferred-fonts.txt", "wb")
   if not fonts then
     abort("cannot write preferred font policy: " .. tostring(font_message))
   end
-  fonts:write("body|", preferred_body, "\nmono|IosevkaTerm NF\n")
+  fonts:write("body|", preferred_body, "\nmono|JetBrains Mono\n")
   fonts:close()
 end
 
@@ -873,7 +873,7 @@ local function fetch_remote_image(image, target)
     "--connect-timeout", "5",
     "--max-time", "20",
     "--max-filesize", tostring(max_remote_bytes),
-    "--user-agent", "md2pdf/0.3.0",
+    "--user-agent", "md2pdf/0.4.0",
     "--output", download,
     "--write-out", "%{content_type}",
     "--",
@@ -1035,6 +1035,77 @@ local function div_alert(div)
   return alert_blocks(kind, div.content)
 end
 
+-- Pandoc turns `[x]` and `[ ]` into a leading ballot box; return its state.
+local function task_state(item)
+  local first = item[1]
+  if not first or (first.t ~= "Plain" and first.t ~= "Para") then return nil end
+  -- Pandoc 3.8 leaves the brackets of a task without text; newer versions do not.
+  local text = ""
+  for _, inline in ipairs(first.content) do
+    text = text .. (inline.t == "Str" and inline.text or
+      inline.t == "Space" and " " or "?")
+  end
+  if text == "[ ]" then
+    first.content = pandoc.Inlines({ pandoc.Str("☐") })
+  elseif text == "[x]" or text == "[X]" then
+    first.content = pandoc.Inlines({ pandoc.Str("☒") })
+  end
+  local box, space = first.content[1], first.content[2]
+  -- An empty task holds only its box.
+  if not box or box.t ~= "Str" or (space and space.t ~= "Space") then
+    return nil
+  end
+  if box.text == "☒" then return "true" end
+  if box.text == "☐" then return "false" end
+  return nil
+end
+
+-- Mark typed arrows, with smart dashes, so the theme prints them literally. Code
+-- elements are never marked and keep the ligatures of their font.
+local function typed_arrow(str)
+  local text = str.text:gsub("\226\128[\147\148]", "-")
+  if not text:find("%-[<>=]") and not text:find("[<>=][<>=%-]") then return nil end
+  return {
+    pandoc.RawInline("typst", "#md2pdf-arrows["),
+    str,
+    pandoc.RawInline("typst", "]"),
+  }
+end
+
+local task_list_count = 0
+
+local function task_list(list)
+  local states = {}
+  local has_task, tight = false, true
+  for index, item in ipairs(list.content) do
+    local state = task_state(item)
+    states[index] = state or "none"
+    if state then
+      has_task = true
+      item[1].content:remove(1)
+      if #item[1].content > 0 then item[1].content:remove(1) end
+    end
+    if item[1] and item[1].t == "Para" then tight = false end
+  end
+  if not has_task then return nil end
+
+  task_list_count = task_list_count + 1
+  local result = {
+    pandoc.RawBlock("typst", string.format("#md2pdf-task-list(%d, (%s,), %s)[",
+      task_list_count, table.concat(states, ", "), tostring(tight))),
+  }
+  for index, item in ipairs(list.content) do
+    if index > 1 then
+      result[#result + 1] = pandoc.RawBlock("typst", "][")
+    end
+    for _, block in ipairs(item) do
+      result[#result + 1] = block
+    end
+  end
+  result[#result + 1] = pandoc.RawBlock("typst", "]")
+  return result
+end
+
 local MAX_PORTRAIT_TABLE_COLUMNS = 5
 local MIN_PATH_DENSE_TABLE_COLUMNS = 3
 local MIN_PATH_CODE_SPANS = 4
@@ -1136,6 +1207,8 @@ function Pandoc(document)
     BlockQuote = blockquote_alert,
     Div = div_alert,
   })
+  document = document:walk({ BulletList = task_list })
+  document = document:walk({ Str = typed_arrow })
   document = document:walk({ Table = prepare_table(config) })
   return document
 end
